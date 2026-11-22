@@ -903,7 +903,7 @@ export const decideRefund = mutation({
       decidedBy: user._id,
       payoutId,
     });
-    // S20: the refunded gift stops counting toward the cause (`raised` is gross, DT-6). The counters
+    // S20: the refunded gift stops counting toward the cause (`raised` is the net received). The counters
     // are display only (releases sum `isReleasable` donations), and a refund payout that fails keeps
     // `refundQueuedAt`, so the donation stays out of the cause for manual handling: no restore needed.
     // A goal cause already closed keeps its status even if `raised` now falls under the goal.
@@ -921,7 +921,7 @@ export const decideRefund = mutation({
         d.lateRefundFlaggedAt === undefined,
     );
     await ctx.db.patch(cause._id, {
-      raised: Math.max(0, cause.raised - donation.amount),
+      raised: Math.max(0, cause.raised - donation.net),
       donorCount: Math.max(0, cause.donorCount - (donorStillCounted ? 0 : 1)),
     });
     await logAudit(ctx, {

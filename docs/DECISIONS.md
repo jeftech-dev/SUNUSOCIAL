@@ -170,7 +170,8 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 | Net to structure | `net = amount − fees − platformFee` |
 | Invariant | `fees + platformFee + net = amount`, enforced by a unit test |
 
-- `causes.raised` is the **gross** amount and drives the progress bar and the goal check.
+- `causes.raised` is the sum of `net` (what the structure receives) and drives the progress bar and the goal check. *(Rev. 7: it was the gross amount before the donor could choose who bears the fee.)*
+- **Who bears the fee.** The donation form has two linked fields, "Montant envoyé" and "Montant reçu par la structure" (as Wave does). Editing one recomputes the other with `lib/money.ts` (`computeFee`, and `grossFromNet` for the reverse: the smallest amount whose net equals the target, e.g. 100 received means 103 sent). Only the amount sent is submitted; the server recomputes the fee and net, and the minimum applies to the amount sent. A refund lowers `raised` by the donation's `net`.
 - The release payout is `Σ net` of the cause's held donations.
 - `donorCount` goes up only on a donor's first confirmed gift to that cause (index `donations_by_cause_donor`).
 

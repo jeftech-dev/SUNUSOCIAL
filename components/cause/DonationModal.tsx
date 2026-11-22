@@ -25,8 +25,6 @@ export function DonationModal({
   const donation = useDonation(cause);
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const customOn = !DONATION_PRESETS.includes(donation.amount as (typeof DONATION_PRESETS)[number]);
-
   useDialogFocus(dialogRef, onClose);
 
   return (
@@ -63,39 +61,45 @@ export function DonationModal({
         </div>
 
         {/* Amount */}
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex flex-col gap-3">
           <legend className="mb-1 text-sm font-semibold">{fr.donation.amountLabel}</legend>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {DONATION_PRESETS.map((preset) => (
               <PillButton
                 key={preset}
-                active={!customOn && donation.amount === preset}
-                onClick={() => donation.setAmount(preset)}
+                active={donation.amount === preset}
+                onClick={() => donation.setSent(String(preset))}
               >
                 {formatFCFA(preset).replace(/ FCFA$/, "")}
               </PillButton>
             ))}
-            <PillButton active={customOn} onClick={() => donation.setAmount(NaN)}>
-              {fr.donation.other}
-            </PillButton>
           </div>
-          {customOn && (
-            <div className="mt-1 flex items-center gap-2">
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            {fr.donation.sentLabel}
+            <span className="flex items-center gap-2">
               <Input
-                autoFocus
                 inputMode="numeric"
-                aria-label={fr.donation.otherLabel}
                 aria-invalid={!donation.valid}
-                placeholder={fr.donation.otherPlaceholder}
-                value={Number.isNaN(donation.amount) ? "" : String(donation.amount)}
-                onChange={(e) => {
-                  const digits = e.target.value.replace(/[^\d]/g, "");
-                  donation.setAmount(digits === "" ? NaN : Number(digits));
-                }}
+                placeholder={fr.donation.amountPlaceholder}
+                value={donation.sent}
+                onChange={(e) => donation.setSent(e.target.value)}
               />
               <span className="text-sm font-semibold text-muted-foreground">FCFA</span>
-            </div>
-          )}
+            </span>
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            {fr.donation.receivedLabel}
+            <span className="flex items-center gap-2">
+              <Input
+                inputMode="numeric"
+                aria-invalid={!donation.valid}
+                placeholder={fr.donation.amountPlaceholder}
+                value={donation.received}
+                onChange={(e) => donation.setReceived(e.target.value)}
+              />
+              <span className="text-sm font-semibold text-muted-foreground">FCFA</span>
+            </span>
+          </label>
           {!donation.valid && (
             <p className="text-xs text-muted-foreground">
               {fr.donation.minimum(formatFCFA(donation.minDonation))}

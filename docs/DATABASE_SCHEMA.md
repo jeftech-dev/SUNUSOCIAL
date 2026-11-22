@@ -98,11 +98,11 @@ Organisations and hospitals. A hospital is a structure whose `type` is "Hôpital
 | `category` | string | `Santé`\|`Alimentation`\|`Matériel` | |
 | `bannerFileId` | Id<"_storage"> | required | Banner image |
 | `endType` | string | `date`\|`goal` | Kind of end condition |
-| `goalAmount` | number | integer > 0 | Target in FCFA, compared with gross `raised` |
+| `goalAmount` | number | integer > 0 | Target in FCFA, compared with `raised` (net received) |
 | `deadline` | number | **required for every cause**; ≤ submission + 30 days | Release happens at the goal or this date, whichever comes first (DB-5, DB-11). Moved only by an approved extension |
 | `extensionCount` | number | default 0 | Approved extensions so far |
 | `urgency` | string | `normal`\|`urgent` | |
-| `raised` | number | default 0 | Gross FCFA collected (denormalised from held/released donations) |
+| `raised` | number | default 0 | FCFA received by the structure, i.e. the sum of `net` (denormalised from held/released donations) |
 | `donorCount` | number | default 0 | Distinct donors, incremented only on a donor's first confirmed gift |
 | `status` | string | `pending_review`\|`active`\|`refused`\|`withdrawn`\|`closed`\|`deleted` | Lifecycle (DT-8) |
 | `refusalReason` | string | optional | Shown to the structure |
