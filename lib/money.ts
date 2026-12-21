@@ -59,6 +59,25 @@ export function computeFee(
   };
 }
 
+/**
+ * The smallest amount to send so the structure receives exactly `net` (the donor covers the fee).
+ * `net(a) = a − fee(a) − platformFee(a)` never decreases and rises by at most 1 per FCFA, so every
+ * target is reachable: `computeFee(grossFromNet(n), p).net === n`.
+ */
+export function grossFromNet(
+  net: number,
+  provider: Provider,
+  platformFeeRate: number = config.platformFeeRate,
+): number {
+  assertAmount(net, "net");
+  const rates = PROVIDER_RATE[provider] + platformFeeRate;
+  assertRate(rates, "fee rates");
+  let amount = Math.ceil(net / (1 - rates));
+  while (amount > 0 && computeFee(amount - 1, provider, platformFeeRate).net >= net) amount -= 1;
+  while (computeFee(amount, provider, platformFeeRate).net < net) amount += 1;
+  return amount;
+}
+
 export interface Settlement {
   amount: number;
   fee: number;

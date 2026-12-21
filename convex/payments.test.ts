@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DAY_MS } from "../lib/config";
 import { hmacSha256Hex } from "../lib/hmac";
-import { computeFee } from "../lib/money";
+import { computeFee, grossFromNet } from "../lib/money";
 import { MOCK_WEBHOOK_SECRET, mockOrderId } from "../lib/providers/mock";
 import type { Method, Role } from "../lib/types";
 import { NABOOPAY_WEBHOOK_PATH } from "./http";
@@ -225,7 +225,7 @@ describe("payments webhook", () => {
     expect(donation.fee + donation.platformFee + donation.net).toBe(donation.amount);
 
     const after = await t.run((ctx) => ctx.db.get(cause._id));
-    expect(after!.raised).toBe(before + 5000);
+    expect(after!.raised).toBe(before + 5000 - 123); // the net received, not the amount sent
     expect(after!.donorCount).toBe(cause.donorCount + 1);
   });
 
@@ -289,7 +289,7 @@ describe("payments webhook", () => {
       await postPaidWebhook(t, mockOrderId(r.donationId), amount, 90);
     }
     const after = (await t.run((ctx) => ctx.db.get(cause._id)))!;
-    expect(after.raised).toBe(cause.raised + 8000);
+    expect(after.raised).toBe(cause.raised + (5000 - 90) + (3000 - 90));
     expect(after.donorCount).toBe(cause.donorCount + 1);
     void userId;
   });
@@ -322,8 +322,47 @@ describe("payments webhook", () => {
     const cause = (await t.run((ctx) => ctx.db.get(causeId)))!;
     expect(cause.status).toBe("closed");
     expect(cause.closedAt).toBeTypeOf("number");
-    expect(cause.raised).toBe(13000); // accepted in full, over the goal (S21)
+    expect(cause.raised).toBe(8000 + 5000 - 150); // net counted, accepted over the goal (S21)
     void userId;
+  });
+
+  it("counts the net toward the goal: it closes only once the structure has received it", async () => {
+    const t = await seeded();
+    const { client } = await donor(t);
+    const causeId = await t.run(async (ctx) => {
+      const template = (await ctx.db.query("causes").first())!;
+      const { _id, _creationTime, featuredAt, ...fields } = template;
+      void _id;
+      void _creationTime;
+      void featuredAt;
+      return ctx.db.insert("causes", {
+        ...fields,
+        title: "Objectif net",
+        endType: "goal",
+        goalAmount: 10000,
+        raised: 4500,
+        donorCount: 1,
+      });
+    });
+    const pay = async (amount: number, fee: number) => {
+      const r = await client.action(api.donations.createCheckout, {
+        causeId,
+        amount,
+        method: "wave",
+      });
+      await postPaidWebhook(t, mockOrderId(r.donationId), amount, fee);
+      return (await t.run((ctx) => ctx.db.get(causeId)))!;
+    };
+
+    // 5 000 sent is only 4 850 received: 9 350 of 10 000, still open (the gross would have closed it).
+    const first = await pay(5000, 150);
+    expect(first.raised).toBe(9350);
+    expect(first.status).toBe("active");
+
+    // To cover the last 650 the donor sends 670 (fee 20): exactly the goal.
+    const second = await pay(grossFromNet(650, "mock"), 20);
+    expect(second.raised).toBe(10000);
+    expect(second.status).toBe("closed");
   });
 
   it("flags a payment that arrives after the cause closed, without counting it (DB-18)", async () => {

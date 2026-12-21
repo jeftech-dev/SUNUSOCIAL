@@ -1,10 +1,36 @@
 import { describe, expect, it } from "vitest";
 
 import { PROVIDERS } from "./types";
-import { computeFee, formatFCFA, isValidDonationAmount, PROVIDER_RATE, settle } from "./money";
+import {
+  computeFee,
+  formatFCFA,
+  grossFromNet,
+  isValidDonationAmount,
+  PROVIDER_RATE,
+  settle,
+} from "./money";
 
 const NNBSP = " ";
 const NBSP = " ";
+
+describe("grossFromNet", () => {
+  it("returns the amount to send so the structure receives the target", () => {
+    expect(grossFromNet(97, "naboopay", 0)).toBe(100);
+    expect(grossFromNet(100, "naboopay", 0)).toBe(103);
+    expect(grossFromNet(1_000, "naboopay", 0)).toBe(1_031);
+    expect(grossFromNet(0, "naboopay", 0)).toBe(0);
+  });
+
+  it("is exact and minimal for every target, with and without a platform fee", () => {
+    for (const rate of [0, 0.02]) {
+      for (let net = 0; net <= 20_000; net += 1) {
+        const amount = grossFromNet(net, "naboopay", rate);
+        expect(computeFee(amount, "naboopay", rate).net).toBe(net);
+        if (amount > 0) expect(computeFee(amount - 1, "naboopay", rate).net).toBeLessThan(net);
+      }
+    }
+  }, 30_000);
+});
 
 describe("computeFee", () => {
   // ~240k iterations: generous timeout so it stays green under parallel-suite CPU contention.

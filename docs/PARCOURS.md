@@ -230,7 +230,7 @@ sequenceDiagram
   Note over D,H: S18 · Faire un don<br/>Point de départ : Donateur connecté, cause active
   D->>Y: ▶ Voir plus · Parcourt le fil : catégories,<br/>filtres Urgent, Presque atteint, Récent
   Y->>D: Fiche de la cause : bannière, structure<br/>vérifiée, progression, nombre de donateurs,<br/>date limite, causes similaires
-  D->>D: ▶ Faire un don · Ouvre la fenêtre de don,<br/>choisit 500, 1 000 ou 5 000 FCFA ou un montant<br/>libre (500 min.), et Orange Money ou Wave
+  D->>D: ▶ Faire un don · Ouvre la fenêtre de don,<br/>choisit 500, 1 000 ou 5 000 FCFA ou saisit le montant envoyé ou le montant reçu par la structure (l'autre champ se calcule tout seul, 500 envoyés min.), et Orange Money ou Wave
   Y->>D: Affiche en direct les frais NabooPay (3 %) et<br/>le net que recevra la structure
   D->>Y: ▶ Confirmer le don · Confirme
   Y->>D: Enregistre le don « en attente » puis ouvre la<br/>page de paiement NabooPay
@@ -470,7 +470,7 @@ Chaque bouton du produit, qui le voit, et le scénario du schéma où ses consé
 | Désactiver | Donateur | Peut tout désactiver à tout moment : il ne reçoit plus d'alerte | S27 |
 | Enregistrer | Donateur | Active « Je souhaite être alerté pour les dons de sang » (désactivé par défaut), choisit son groupe ou « Je ne sais pas », sa région puis sa commune, et les SMS | S27 |
 | Envoyer la demande | Donateur | Envoie la demande | S20 |
-| Faire un don | Donateur | Ouvre la fenêtre de don, choisit 500, 1 000 ou 5 000 FCFA ou un montant libre (500 min.), et Orange Money ou Wave | S18 |
+| Faire un don | Donateur | Ouvre la fenêtre de don, choisit 500, 1 000 ou 5 000 FCFA ou saisit le montant envoyé ou le montant reçu par la structure (l'autre champ se calcule tout seul, 500 envoyés min.), et Orange Money ou Wave | S18 |
 | Je peux donner | Donateur | Choisit un créneau de passage | S29 |
 | Mon profil | Donateur | Ouvre son profil | S19 |
 | Mot de passe oublié ? | Donateur | Saisit son numéro | S04 |

@@ -179,9 +179,9 @@ export const recordPayment = internalMutation({
       return { outcome: "late" };
     }
 
-    // Counted toward the cause.
+    // Counted toward the cause: what the structure receives (net), not the amount sent.
     const firstGift = !(await donorAlreadyGave(ctx, donation));
-    const raised = cause.raised + amount;
+    const raised = cause.raised + settled.net;
     const patch: Partial<Doc<"causes">> = {
       raised,
       donorCount: cause.donorCount + (firstGift ? 1 : 0),
