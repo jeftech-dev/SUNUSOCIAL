@@ -540,7 +540,7 @@ describe("causes.estimateNet", () => {
   it("returns the goal minus the estimated payment fees", async () => {
     const t = setup();
     const s = await structureCtx(t);
-    expect(await s.client.query(api.causes.estimateNet, { goalAmount: 100_000 })).toBe(97_000);
+    expect(await s.client.query(api.causes.estimateNet, { goalAmount: 100_000 })).toBe(95_000); // 3 % NabooPay + 2 % SUNUSOCIAL
   });
 
   it("is null for an amount that cannot be a goal", async () => {

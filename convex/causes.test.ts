@@ -254,7 +254,7 @@ describe("causes.get", () => {
       endCondition: { type: cause.endType, deadline: cause.deadline },
       organization: { verified: true, city: "Rufisque, Dakar" },
     });
-    expect(detail!.estimatedNet).toBe(computeFee(cause.goalAmount, "mock", 0).net);
+    expect(detail!.estimatedNet).toBe(computeFee(cause.goalAmount, "mock").net);
     expect(detail!.similar.length).toBeGreaterThan(0);
     expect(detail!.similar.length).toBeLessThanOrEqual(3);
     expect(detail!.similar.map((s) => s.id)).not.toContain(cause._id);

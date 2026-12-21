@@ -581,9 +581,10 @@ export const fr = {
     methodLabel: "Moyen de paiement",
     yourGift: "Votre don",
     fee: (rate: string) => `Frais NabooPay (${rate})`,
+    platformFee: (rate: string) => `Commission SUNUSOCIAL (${rate})`,
     structureReceives: "La structure recevra",
-    holdNote: (rate: string, net: string) =>
-      `NabooPay prélève ${rate} → la structure recevra ${net} · conservé jusqu'à la fin de la cause.`,
+    holdNote: (fees: string, net: string) =>
+      `Frais NabooPay et commission SUNUSOCIAL : ${fees} → la structure recevra ${net} · conservé jusqu'à la fin de la cause.`,
     confirm: (amount: string) => `Confirmer le don · ${amount}`,
     redirecting: "Redirection vers le paiement…",
     secure: "Paiement sécurisé par NabooPay",

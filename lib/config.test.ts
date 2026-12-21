@@ -7,7 +7,7 @@ describe("loadConfig", () => {
     expect(loadConfig({})).toEqual(DEFAULTS);
     expect(DEFAULTS).toMatchObject({
       minDonation: 500,
-      platformFeeRate: 0,
+      platformFeeRate: 0.02,
       maxCauseDurationDays: 30,
       maxExtensionDays: 30,
       proofDueDays: 7,

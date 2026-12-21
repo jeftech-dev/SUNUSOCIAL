@@ -273,8 +273,8 @@ Inserts the donation (`pending`, fee recomputed on the server), creates the Nabo
   "amount": 5000,
   "feeRate": 0.03,
   "fee": 150,
-  "platformFee": 0,              // 0 until the revenue model is decided
-  "net": 4850,                   // what the structure receives at release
+  "platformFee": 100,            // SUNUSOCIAL commission, 2 % of amount
+  "net": 4750,                   // what the structure receives at release
   "checkoutUrl": "https://checkout.naboopay.com/checkout/550e8400-…",
   "status": "pending"
 }
