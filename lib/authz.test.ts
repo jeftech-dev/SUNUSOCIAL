@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { afterLoginPath, isModerationHost, isProtectedPath, safeNextPath, withNext } from "./authz";
+import {
+  afterLoginPath,
+  isModerationHost,
+  isProtectedPath,
+  safeNextPath,
+  visitorNextPath,
+  withNext,
+} from "./authz";
+import { parseFeedParams } from "./feedParams";
 
 describe("safeNextPath", () => {
   it("keeps same-site paths only", () => {
@@ -66,6 +74,31 @@ describe("withNext", () => {
   it("drops a missing or foreign page", () => {
     expect(withNext("/connexion", null)).toBe("/connexion");
     expect(withNext("/connexion", "https://evil.example")).toBe("/connexion");
+  });
+});
+
+describe("visitorNextPath", () => {
+  it("brings a donor back to the filtered feed", () => {
+    const search = new URLSearchParams({ categorie: "Santé", filtre: "urgent", q: "eau & riz" });
+    const login = withNext("/connexion", visitorNextPath("/causes", search.toString()));
+    const next = new URL(login, "http://localhost").searchParams.get("next");
+    const landing = new URL(afterLoginPath("donor", next), "http://localhost");
+    expect(landing.pathname).toBe("/causes");
+    expect(parseFeedParams(Object.fromEntries(landing.searchParams))).toEqual({
+      category: "Santé",
+      filter: "urgent",
+      query: "eau & riz",
+    });
+  });
+
+  it("keeps a plain path, and opens the donor space from the blood page", () => {
+    expect(visitorNextPath("/causes/abc", "")).toBe("/causes/abc");
+    expect(visitorNextPath("/don-de-sang", "x=1")).toBe("/sang");
+  });
+
+  it("stays on this site whatever the query string holds", () => {
+    const next = visitorNextPath("/causes", "next=https://evil.example&q=//evil.example");
+    expect(safeNextPath(next)).toMatch(/^\/causes\?/);
   });
 });
 

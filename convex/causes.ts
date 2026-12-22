@@ -35,6 +35,14 @@ const DESCRIPTION_MIN = 20;
 
 /** Largest feed page a client may ask for. */
 export const MAX_PAGE_SIZE = 48;
+/**
+ * Most causes one `list` call may read, whatever the client sends: Convex ignores `numItems` when an
+ * `endCursor` is given. Well above a page, so only a rare filter or an oversized range reaches it;
+ * the answer is then `SplitRequired` and `usePaginatedQuery` loads the range in two halves.
+ * Convex does not apply it to searches, which it caps itself (1,024 results).
+ */
+export const MAX_ROWS_READ = 200;
+const MAX_BYTES_READ = 4 * 1024 * 1024;
 /** Longest search text kept; Convex search also caps the number of terms. */
 const MAX_SEARCH_LENGTH = 100;
 const SIMILAR_COUNT = 3;
@@ -106,6 +114,8 @@ export const list = query({
     }).paginate({
       ...args.paginationOpts,
       numItems: Math.min(Math.max(args.paginationOpts.numItems, 1), MAX_PAGE_SIZE),
+      maximumRowsRead: MAX_ROWS_READ,
+      maximumBytesRead: MAX_BYTES_READ,
     });
 
     // A page can come back shorter than asked when a structure is no longer verified.

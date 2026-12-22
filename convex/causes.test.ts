@@ -7,7 +7,7 @@ import { computeFee } from "../lib/money";
 import type { CauseCardView, Role } from "../lib/types";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { MAX_PAGE_SIZE } from "./causes";
+import { MAX_PAGE_SIZE, MAX_ROWS_READ } from "./causes";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -262,6 +262,45 @@ describe("causes.list", () => {
     expect(paged).toHaveLength(7);
     expect(new Set(paged.map((c) => c.id)).size).toBe(7);
   });
+
+  it("bounds what a visitor can read in one call, even with an endCursor", async () => {
+    const t = await seeded();
+    const extra = MAX_ROWS_READ + 20;
+    for (let i = 0; i < extra; i++) await insertCause(t, { title: `Cause en nombre ${i}` });
+    const total = 7 + extra;
+    const page = (paginationOpts: {
+      cursor: string | null;
+      endCursor?: string;
+      maximumRowsRead?: number;
+    }) =>
+      t.query(api.causes.list, { paginationOpts: { numItems: MAX_PAGE_SIZE, ...paginationOpts } });
+
+    // Normal load-more never reaches the cap.
+    const paged = new Set<string>();
+    let cursor: string | null = null;
+    for (let done = false; !done;) {
+      const result: Awaited<ReturnType<typeof page>> = await page({ cursor });
+      expect(result.pageStatus).not.toBe("SplitRequired");
+      expect(result.page.length).toBeLessThanOrEqual(MAX_PAGE_SIZE);
+      result.page.forEach((c) => paged.add(c.id));
+      cursor = result.continueCursor;
+      done = result.isDone;
+    }
+    expect(paged.size).toBe(total);
+
+    // The whole feed in one call, with the caller's own limit ignored.
+    const whole = await page({ cursor: null, endCursor: cursor!, maximumRowsRead: 100_000 });
+    expect(whole.page).toHaveLength(MAX_ROWS_READ);
+    expect(whole.pageStatus).toBe("SplitRequired");
+
+    // usePaginatedQuery then loads the same range as two halves: nothing lost, nothing twice.
+    const halves = [
+      await page({ cursor: null, endCursor: whole.splitCursor! }),
+      await page({ cursor: whole.splitCursor!, endCursor: whole.continueCursor }),
+    ];
+    expect(halves.map((h) => h.pageStatus)).not.toContain("SplitRequired");
+    expect(halves.flatMap((h) => h.page.map((c) => c.id))).toEqual(whole.page.map((c) => c.id));
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -330,6 +369,25 @@ describe("causes.get", () => {
     const cause = await causeByTitle(t, "Moustiquaires imprégnées");
     await t.run((ctx) => ctx.db.patch(cause.structureId, { suspendedAt: Date.now() }));
     expect(await client.query(api.causes.get, { id: cause._id })).toBeNull();
+  });
+
+  it("leaves the causes of a suspended structure out of the similar ones", async () => {
+    const t = await seeded();
+    const cause = await causeByTitle(t, "Kits d'hygiène pour 80 détenues");
+    const similarIds = async () =>
+      (await t.query(api.causes.get, { id: cause._id }))!.similar.map((s) => s.id);
+
+    const before = await similarIds();
+    const hidden = await t.run(async (ctx) => {
+      for (const id of before) {
+        const other = (await ctx.db.get(id))!;
+        if (other.structureId === cause.structureId) continue;
+        await ctx.db.patch(other.structureId, { suspendedAt: Date.now() });
+        return id;
+      }
+      throw new Error("no similar cause from another structure");
+    });
+    expect(await similarIds()).not.toContain(hidden);
   });
 
   it("still shows a closed cause", async () => {

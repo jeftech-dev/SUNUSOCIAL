@@ -60,6 +60,15 @@ export function withNext(href: string, next: string | null | undefined): string 
 }
 
 /**
+ * The page a visitor returns to after signing in from the header of a public page, filters included.
+ * From the blood page, a donor signs in to see the alerts.
+ */
+export function visitorNextPath(pathname: string, search: string): string {
+  if (pathname === "/don-de-sang") return "/sang";
+  return search ? `${pathname}?${search}` : pathname;
+}
+
+/**
  * Where to go once signed in: the requested page, or the role's home. A structure or hospital only
  * returns to pages of its own space, so signing in from a public page opens its dashboard.
  */

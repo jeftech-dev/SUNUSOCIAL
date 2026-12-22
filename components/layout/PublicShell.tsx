@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
 
 import { AppShell } from "@/components/layout/AppShell";
 import type { NavItem } from "@/components/layout/BottomNav";
 import { DONOR_NAV } from "@/components/layout/DonorNav";
 import { buttonVariants } from "@/components/ui/button";
 import { useMe } from "@/hooks/useMe";
-import { HOME_FOR_ROLE, withNext } from "@/lib/authz";
+import { HOME_FOR_ROLE, visitorNextPath, withNext } from "@/lib/authz";
 import { fr } from "@/lib/strings.fr";
 
 const VISITOR_NAV: NavItem[] = [
@@ -47,7 +47,14 @@ export function PublicShell({ children }: { children: ReactNode }) {
       home="/"
       nav={VISITOR_NAV}
       // Nothing while the session loads, so a signed-in donor never sees "Se connecter" flash by.
-      actions={me === null ? <VisitorActions /> : null}
+      // Suspense: reading the query string must not make the static pages dynamic.
+      actions={
+        me === null ? (
+          <Suspense fallback={null}>
+            <VisitorActions />
+          </Suspense>
+        ) : null
+      }
     >
       {children}
     </AppShell>
@@ -55,9 +62,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
 }
 
 function VisitorActions() {
-  const pathname = usePathname();
-  // From the blood page, a donor signs in to see the alerts; elsewhere they come back to the page.
-  const next = pathname === "/don-de-sang" ? "/sang" : pathname;
+  const next = visitorNextPath(usePathname(), useSearchParams().toString());
   return (
     <div className="flex items-center gap-2">
       <Link

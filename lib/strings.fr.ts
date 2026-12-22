@@ -161,7 +161,7 @@ export const fr = {
       saved: "Profil enregistré.",
       optInCta: "Activer les alertes don de sang",
       privacy:
-        "Votre groupe sanguin est une donnée de santé\u00a0: vous seul le voyez. Les hôpitaux ne voient jamais votre adresse.",
+        "Votre groupe sanguin est une donnée de santé. Un hôpital ne le voit que si vous confirmez votre venue, avec votre prénom, votre commune et votre créneau, jamais votre adresse.",
       alertsTitle: "Alertes des hôpitaux",
       filterMine: (group: string) => `Pour mon groupe (${group})`,
       filterMineNoGroup: "Pour mon groupe",
@@ -205,7 +205,8 @@ export const fr = {
       none: "Plus de créneau disponible pour cette alerte.",
       confirm: "Je confirme ma venue",
       confirming: "Confirmation…",
-      privacy: "L'hôpital voit votre prénom et votre groupe sanguin, pas votre adresse.",
+      privacy:
+        "L'hôpital voit votre prénom, votre groupe sanguin, votre commune et votre créneau, pas votre adresse.",
       doneTitle: "Merci, l'hôpital est prévenu.",
       doneBody: (slot: string, hospital: string) =>
         `Rendez-vous ${slot} à ${hospital}. Un SMS de rappel vous sera envoyé 2 heures avant.`,
@@ -343,7 +344,7 @@ export const fr = {
     ctaDonor: "Voir mon espace don de sang",
     privacyTitle: "Vos données de santé",
     privacy:
-      "Votre groupe sanguin est une donnée de santé. Si vous confirmez votre venue, l'hôpital voit votre prénom et votre groupe sanguin, pas votre adresse. Les alertes en cours ne sont visibles que par les donneurs connectés.",
+      "Votre groupe sanguin est une donnée de santé. Un hôpital ne le voit que si vous confirmez votre venue, avec votre prénom, votre commune et votre créneau, jamais votre adresse. Les alertes en cours ne sont visibles que par les donneurs connectés.",
   },
 
   bloodAlertLevelHints: {
