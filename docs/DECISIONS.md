@@ -166,12 +166,12 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 | Units | Integer XOF/FCFA everywhere. NabooPay requires totals > 10; our minimum is 500 |
 | Shown before payment | `estimatedFee = Math.round(amount × 0.03)` and the estimated net |
 | Stored once paid | NabooPay's **actual** `fees` from the webhook or `GET /transactions`. If it differs from the estimate, we log it |
-| Platform fee | `platformFee = 0` until the revenue model is decided (`PLATFORM_FEE_RATE`) |
+| Platform fee | `platformFee = Math.round(amount × 0.02)`: the SUNUSOCIAL commission of 2 % (`PLATFORM_FEE_RATE`, board 15/12/2026), on top of NabooPay's 3 %. 100 sent = 3 NabooPay + 2 SUNUSOCIAL + 95 received |
 | Net to structure | `net = amount − fees − platformFee` |
 | Invariant | `fees + platformFee + net = amount`, enforced by a unit test |
 
 - `causes.raised` is the sum of `net` (what the structure receives) and drives the progress bar and the goal check. *(Rev. 7: it was the gross amount before the donor could choose who bears the fee.)*
-- **Who bears the fee.** The donation form has two linked fields, "Montant envoyé" and "Montant reçu par la structure" (as Wave does). Editing one recomputes the other with `lib/money.ts` (`computeFee`, and `grossFromNet` for the reverse: the smallest amount whose net equals the target, e.g. 100 received means 103 sent). Only the amount sent is submitted; the server recomputes the fee and net, and the minimum applies to the amount sent. A refund lowers `raised` by the donation's `net`.
+- **Who bears the fee.** The donation form has two linked fields, "Montant envoyé" and "Montant reçu par la structure" (as Wave does). Editing one recomputes the other with `lib/money.ts` (`computeFee`, and `grossFromNet` for the reverse: the smallest amount whose net equals the target, e.g. 95 received means 100 sent at the 5 % total). Only the amount sent is submitted; the server recomputes the fee and net, and the minimum applies to the amount sent. A refund lowers `raised` by the donation's `net`.
 - The release payout is `Σ net` of the cause's held donations.
 - `donorCount` goes up only on a donor's first confirmed gift to that cause (index `donations_by_cause_donor`).
 
@@ -327,7 +327,7 @@ Flags are advisory; the moderator decides.
 | `MAX_EXTENSION_DAYS` | `30` | Technical cap per extension request |
 | `PROOF_DUE_DAYS` | `7` | Decided (DB-12) |
 | `MIN_DONATION` | `500` | Interim, to be studied with the board (DB-14) |
-| `PLATFORM_FEE_RATE` | `0` | Waiting on the revenue model |
+| `PLATFORM_FEE_RATE` | `0.02` | SUNUSOCIAL commission, decided by the board on 15/12/2026. The browser only sees this default (it cannot read the Convex variable), so keep the variable unset or equal to it |
 | `REQUIRE_PHASE2_BEFORE_PAYOUT` | `false` | Waiting on the phase 2 definition |
 | `SESSION_TOTAL_DAYS` | `7` | Decided (DB-8) |
 | `NEXT_PUBLIC_WHATSAPP_NUMBER` | *(unset)* | SUNUSOCIAL's official WhatsApp number, waiting on the board (`BOARD_QUESTIONS.md` part E). The WhatsApp buttons are hidden while it is unset |

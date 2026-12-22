@@ -23,7 +23,11 @@ export interface Config {
   smsDailyCap: number;
   /** Interim, to be studied with the board (DB-14). */
   minDonation: number;
-  /** 0 until the revenue model is decided. */
+  /**
+   * SUNUSOCIAL commission on top of the provider fee: 2 % (board, 15/12/2026). The browser cannot read
+   * `PLATFORM_FEE_RATE`, so this default is what the donation preview uses: keep the Convex variable
+   * unset or equal to it.
+   */
   platformFeeRate: number;
   /** Decided (DB-11). */
   maxCauseDurationDays: number;
@@ -45,7 +49,7 @@ export const DEFAULTS: Config = {
   smsProvider: "console",
   smsDailyCap: 1000,
   minDonation: 500,
-  platformFeeRate: 0,
+  platformFeeRate: 0.02,
   maxCauseDurationDays: 30,
   maxExtensionDays: 30,
   proofDueDays: 7,

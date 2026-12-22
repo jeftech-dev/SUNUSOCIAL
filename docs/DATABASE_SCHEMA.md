@@ -120,7 +120,7 @@ Organisations and hospitals. A hospital is a structure whose `type` is "Hôpital
 | `donorId` | Id<"users"> | FK | Tied to a known phone number |
 | `amount` | number | integer ≥ `MIN_DONATION` | Gross FCFA |
 | `fee` | number | NabooPay's actual `fees` once paid (3% estimate before) | NabooPay fee |
-| `platformFee` | number | default 0 | SUNUSOCIAL share. Stays 0 until the revenue model is decided |
+| `platformFee` | number | default 0 | SUNUSOCIAL commission: `round(amount × PLATFORM_FEE_RATE)`, 2 % (board 15/12/2026) |
 | `net` | number | `amount − fee − platformFee` | What the structure receives |
 | `method` | string | `orange_money`\|`wave` | No card |
 | `provider` | string | `naboopay`\|`mock` | |

@@ -21,6 +21,13 @@ describe("grossFromNet", () => {
     expect(grossFromNet(0, "naboopay", 0)).toBe(0);
   });
 
+  it("covers both fees at the default 5 % total (3 NabooPay + 2 SUNUSOCIAL)", () => {
+    expect(computeFee(100, "naboopay")).toMatchObject({ fee: 3, platformFee: 2, net: 95 });
+    expect(grossFromNet(95, "naboopay")).toBe(100);
+    expect(grossFromNet(1_000, "naboopay")).toBe(1_053);
+    expect(computeFee(1_053, "naboopay").net).toBe(1_000);
+  });
+
   it("is exact and minimal for every target, with and without a platform fee", () => {
     for (const rate of [0, 0.02]) {
       for (let net = 0; net <= 20_000; net += 1) {
@@ -67,17 +74,18 @@ describe("computeFee", () => {
     }
   });
 
-  it("estimates 3% for NabooPay and no platform fee by default", () => {
+  it("estimates 3% for NabooPay and 2% for SUNUSOCIAL by default", () => {
     expect(computeFee(4_500, "naboopay")).toEqual({
       amount: 4_500,
       provider: "naboopay",
       feeRate: PROVIDER_RATE.naboopay,
       fee: 135,
-      platformFeeRate: 0,
-      platformFee: 0,
-      net: 4_365,
+      platformFeeRate: 0.02,
+      platformFee: 90,
+      net: 4_275,
     });
     expect(computeFee(500, "naboopay").fee).toBe(15);
+    expect(computeFee(4_500, "naboopay", 0).platformFee).toBe(0);
   });
 
   it("rounds the fee to the nearest FCFA", () => {

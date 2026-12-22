@@ -231,7 +231,7 @@ sequenceDiagram
   D->>Y: ▶ Voir plus · Parcourt le fil : catégories,<br/>filtres Urgent, Presque atteint, Récent
   Y->>D: Fiche de la cause : bannière, structure<br/>vérifiée, progression, nombre de donateurs,<br/>date limite, causes similaires
   D->>D: ▶ Faire un don · Ouvre la fenêtre de don,<br/>choisit 500, 1 000 ou 5 000 FCFA ou saisit le montant envoyé ou le montant reçu par la structure (l'autre champ se calcule tout seul, 500 envoyés min.), et Orange Money ou Wave
-  Y->>D: Affiche en direct les frais NabooPay (3 %) et<br/>le net que recevra la structure
+  Y->>D: Affiche en direct les frais NabooPay (3 %),<br/>la commission SUNUSOCIAL (2 %) et le net que recevra la structure
   D->>Y: ▶ Confirmer le don · Confirme
   Y->>D: Enregistre le don « en attente » puis ouvre la<br/>page de paiement NabooPay
   alt Donateur · Paiement réussi
@@ -266,7 +266,7 @@ sequenceDiagram
   Note over D,M: ⚠ G1 non décidé · Demande de remboursement en attente au moment où la cause se<br/>termine
   alt Modérateur · Rembourser
     M->>Y: ▶ Rembourser · Accepte (décision définitive)
-    Y->>Y: Versement du montant net (don moins frais<br/>NabooPay) vers le numéro du donateur
+    Y->>Y: Versement du montant net (don moins frais<br/>NabooPay et commission SUNUSOCIAL) vers le numéro du donateur
     Y->>D: « X FCFA remboursés » par notification + SMS
     Y->>S: Le montant collecté de la cause diminue<br/>d'autant
   else Modérateur · Refuser

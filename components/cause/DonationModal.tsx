@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { DONATION_PRESETS, useDonation } from "@/hooks/useDonation";
+import { config } from "@/lib/config";
 import { formatFCFA, PROVIDER_RATE } from "@/lib/money";
 import { fr } from "@/lib/strings.fr";
 import { METHODS, type Method } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const RATE_LABEL = `${Math.round(PROVIDER_RATE.naboopay * 100)} %`;
+const PLATFORM_RATE_LABEL = `${Math.round(config.platformFeeRate * 100)} %`;
 
 /** 05 Modal de don (PARCOURS S18): amount presets + custom, method, live fee/net, confirm. */
 export function DonationModal({
@@ -132,6 +134,10 @@ export function DonationModal({
           <div className="flex justify-between text-muted-foreground">
             <span>{fr.donation.fee(RATE_LABEL)}</span>
             <span>− {formatFCFA(donation.breakdown.fee)}</span>
+          </div>
+          <div className="flex justify-between text-muted-foreground">
+            <span>{fr.donation.platformFee(PLATFORM_RATE_LABEL)}</span>
+            <span>− {formatFCFA(donation.breakdown.platformFee)}</span>
           </div>
           <div className="my-1 border-t border-[var(--line-warm)]" />
           <div className="flex justify-between">
