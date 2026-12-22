@@ -12,7 +12,7 @@ Ce document décrit **tout ce qui va être développé**, sous la forme d'un seu
 
 **Les repères :** `▶ Bouton` indique le bouton cliqué. ⚠ **Gn** signale un point **non décidé** : la proposition de JËFTECH figure dans le tableau sous le schéma.
 
-Le schéma couvre 31 scénarios, 79 boutons et 14 points à trancher.
+Le schéma couvre 31 scénarios, 81 boutons et 14 points à trancher.
 
 ## Le schéma complet
 
@@ -296,6 +296,8 @@ sequenceDiagram
   else Système · Échec ou réponse inconnue
     Y->>Y: Ne renvoie jamais automatiquement, vérifie<br/>d'abord chez NabooPay si l'argent est parti
     Y->>M: Alerte dans le suivi des versements
+    M->>Y: ▶ Vérifier · Demande à NabooPay l'état réel du<br/>versement, sans envoyer d'argent
+    M->>Y: ▶ Relancer · Avec un motif, remet le versement<br/>échoué dans la file, seulement si NabooPay<br/>confirme que rien n'a été payé (sinon,<br/>contacter le support NabooPay)
     Note over D,M: ⚠ G10 non décidé · Versement échoué
   end
   Note over D,M: Si un changement de compte de versement est en attente, le versement<br/>attend (voir S11).
@@ -413,7 +415,7 @@ Pour chaque point, JËFTECH propose une règle. Cochez « OK » ou indiquez votr
 | **G7** · Modifier une cause déjà active | S14 | Quels champs une structure peut-elle changer une fois la cause publiée, sachant que des donateurs ont donné sur cette base ? | Seuls la description et la bannière sont modifiables, et la modification repasse en modération (l'ancienne version reste affichée en attendant). Montant, catégorie et date limite sont verrouillés (la date ne change que par une prolongation). | ☐ OK · ☐ Autre : |
 | **G8** · Preuve jugée insuffisante | S24 | Le statut « à revoir » existe, mais rien ne dit ce que la structure doit faire, ni dans quel délai. | Le modérateur demande des compléments avec une raison. La structure complète et renvoie son dossier dans les 3 jours. Sinon, la suspension s'applique. | ☐ OK · ☐ Autre : |
 | **G9** · Cause sans aucun don à sa date limite | S23 | Que devient une cause qui n'a rien collecté ? | Elle est clôturée sans versement ni preuve à fournir. La structure est prévenue et peut la recréer. | ☐ OK · ☐ Autre : |
-| **G10** · Versement échoué | S22 | Numéro de versement invalide, NabooPay indisponible ou solde insuffisant. | Le versement passe « Échoué », le modérateur est alerté et la structure est invitée à vérifier son compte (changement de compte si besoin). Le modérateur relance le versement manuellement depuis le suivi. | ☐ OK · ☐ Autre : |
+| **G10** · Versement échoué | S22 | Numéro de versement invalide, NabooPay indisponible ou solde insuffisant. | Le versement passe « Échoué », le modérateur est alerté et la structure est invitée à vérifier son compte (changement de compte si besoin). Le modérateur relance le versement manuellement depuis le suivi (relance déjà en place, le message à la structure reste à décider). | ☐ OK · ☐ Autre : |
 | **G11** · Suppression du compte donateur | S07 | La loi sur les données personnelles donne au donateur le droit d'effacer ses données. Rien n'est prévu. | Le compte est fermé et anonymisé (nom, téléphone et profil sang effacés). Les dons restent dans la comptabilité sans identité. Impossible tant qu'une demande de remboursement est en cours. | ☐ OK · ☐ Autre : |
 | **G12** · Blocage d'un compte pour fraude | S08 | Un champ « compte bloqué » existe, mais aucun parcours n'est défini. | Le modérateur bloque le compte avec une raison : connexion impossible, causes en pause, versements gelés. Le sort des fonds est décidé comme une suppression (rembourser ou verser). Décision à valider par le bureau. | ☐ OK · ☐ Autre : |
 | **G13** · Alerte fermée par un modérateur | S31 | L'hôpital est-il prévenu, et avec quelle explication ? | Oui : l'hôpital reçoit la raison. Après 3 alertes fermées, son droit d'envoyer des alertes est revu par le modérateur. | ☐ OK · ☐ Autre : |
@@ -513,6 +515,7 @@ Chaque bouton du produit, qui le voit, et le scénario du schéma où ses consé
 | Refuser | Modérateur | Saisit la raison | S16 |
 | Refuser | Modérateur | Refuse (décision définitive) | S20 |
 | Refuser | Modérateur | Saisit la raison | S25 |
+| Relancer | Modérateur | Avec un motif, remet le versement échoué dans la file, seulement si NabooPay confirme que rien n'a été payé (sinon, contacter le support NabooPay) | S22 |
 | Relancer la structure | Modérateur | Envoie un rappel | S26 |
 | Rembourser | Modérateur | Accepte (décision définitive) | S20 |
 | Retirer | Modérateur | Retire le Coup de cœur | S15 |
@@ -521,6 +524,7 @@ Chaque bouton du produit, qui le voit, et le scénario du schéma où ses consé
 | Valider | Modérateur | Valide les documents et le compte de versement | S09 |
 | Valider | Modérateur | Valide l'agrément | S10 |
 | Valider la preuve | Modérateur | Valide | S24 |
+| Vérifier | Modérateur | Demande à NabooPay l'état réel du versement, sans envoyer d'argent | S22 |
 | Créer une cause | Structure | Bannière, titre, description, catégorie (Santé, Alimentation, Matériel), fin à une date ou à un objectif, date limite (30 jours max.), montant, urgence, avec le net estimé affiché | S12 |
 | Demander un délai | Structure | Choisit une nouvelle date et explique pourquoi | S25 |
 | Envoyer la demande au modérateur | Structure | Envoie la demande | S16 |

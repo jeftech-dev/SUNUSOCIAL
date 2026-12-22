@@ -573,6 +573,17 @@ An alert stops taking responses at its deadline; the hourly `closeExpired` job m
 ```
 Approval is refused (`CONFLICT`) once the cause's release is queued (`fundsReleasedAt`) or the cause is already deleted: its held donations are promised to that payout. The moderator can still `maintain`. On `refund`, each donor's own refund request (pending or rejected) is settled by the deletion and paid to the number it names; a donation whose refund is already queued is not refunded again.
 
+### query `payoutReview.list`
+**Auth:** moderator with the SMS code. Returns `{ toReview, inQueue }`; each item has `id`, `kind`, `status`, `amount`, `method`, `phone` (masked), `recipient`, `recipientChanged`, `cause`, `structureSuspended`, `createdAt`, `orderId`, `lastCheck { at, verdict }`, `attempts[] { number, at, outcome, orderId }`, `retryBlocker` (null when it can be retried) and `retryAt`. `payoutReview.count` returns the number of payouts to review.
+
+### action `payoutReview.recheck`
+**Args:** `{ payoutId }`. Asks NabooPay and records the answer; sends nothing. **Returns** `{ verdict }`: `paid` (settled), `pending`, `not_paid`, `unproven` (contact NabooPay support) or `unreadable` (try later).
+**Errors:** `CONFLICT` (queued, sending or completed), `RATE_LIMITED` (10 per minute per moderator, 20 overall), `NOT_FOUND`.
+
+### action `payoutReview.retry`
+**Args:** `{ payoutId, reason }`. Checks again with NabooPay, then requeues only on `not_paid` (rules: `DECISIONS.md` DT-4). The amount and recipient come from the database. **Returns** `{ retried, verdict }`.
+**Errors:** `VALIDATION` (no reason), `CONFLICT` (not failed, not proven unpaid, sent less than 5 minutes ago, account change pending, donations changed), `RATE_LIMITED`, `NOT_FOUND`.
+
 ### mutation `moderation.decideRefund`
 **Request**
 ```json

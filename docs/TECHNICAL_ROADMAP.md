@@ -58,6 +58,7 @@ sunusocial/
 │   ├── otp.ts                        # SMS codes: donor_signup | login_2fa | password_reset (DT-2)
 │   ├── passwordReset.ts              # SMS-code (donors) + email-token (orgs) resets (DT-15)
 │   ├── payouts.ts                    # single-flight payout worker + reconciliation (DT-4)
+│   ├── payoutReview.ts               # moderators' payout screen: list, recheck, retry (DT-4)
 │   ├── extensions.ts                 # cause-deadline extensions + proof delays (DT-30)
 │   ├── http.ts                       # httpRouter: auth routes + NabooPay webhook (DT-3)
 │   ├── causes.ts                     # list/get/create/update/withdraw/requestDeletion
@@ -185,7 +186,11 @@ export const recheckPending: InternalAction<{}, { checked: number; paid: number;
 export const simulatePayment: Action<{ donationId: string; outcome: "paid" | "cancelled" }, { redirectTo: string }>; // mock provider only
 export const releaseCause: InternalAction<{ causeId: Id<"causes"> }, { released: boolean }>;   // goal reached (scheduled) or deadline (cron); one lump-sum payout; idempotent
 export const releaseDue: InternalMutation<{}, { scheduled: number }>;           // hourly cron: schedules releaseCause for causes past deadline
-// convex/payouts.ts — single-flight worker (@convex-dev/workpool, maxParallelism 1)
+// convex/payoutReview.ts — moderator only (rules: DT-4, lib/payoutEvidence.ts)
+export const list: Query<{}, PayoutReviewList>;
+export const recheck: Action<{ payoutId: Id<"payouts"> }, { verdict: PayoutVerdict }>;          // never sends money
+export const retry: Action<{ payoutId: Id<"payouts">; reason: string }, { retried: boolean; verdict: PayoutVerdict }>;
+// convex/payouts.ts — cron-driven single-flight worker (DT-4)
 export const enqueue: InternalMutation<{ kind: "release" | "refund"; targetId: string; amount: number; method: Method; phone: string; name: string }, { payoutId: Id<"payouts"> }>;
 export const reconcile: InternalAction<{ payoutId: Id<"payouts"> }, { status: string }>;     // after timeout/5xx — never resend blindly
 export const dailyLedgerCheck: InternalAction<{}, { drift: number }>;

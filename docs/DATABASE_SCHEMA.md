@@ -215,9 +215,25 @@ Every outgoing transfer (structure releases and donor refunds), processed **one 
 | `name` | string | required | Recipient name |
 | `status` | string | `queued`\|`sending`\|`completed`\|`pending_review`\|`unknown`\|`failed` | `pending_review`: over 2,000,000 XOF, under NabooPay review. `unknown`: timeout or 5xx, must be reconciled and never resent blindly |
 | `providerOrderId` | string | optional | NabooPay payout `order_id` |
-| `attempts` | number | default 0 | Incremented on `409` retries only |
+| `attempts` | number | default 0 | `409` answers in a row; back to 0 on a moderator's retry |
 | `error` | string | optional | Last NabooPay error message |
 | `createdAt` / `completedAt` | number | | |
+| `claimedAt` | number | optional | When the worker last took the row |
+| `lastCheckAt` / `lastCheckVerdict` | number / string | optional | Last check with NabooPay: `paid`\|`pending`\|`not_paid`\|`unproven`\|`unreadable` |
+| `unresolvedAlertAt` | number | optional | The moderators were told that the outcome stays unknown |
+
+### payoutAttempts
+One row per request sent to NabooPay, never deleted (DT-4). Payouts older than this table get a `legacy` row the first time they are checked or retried.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `payoutId` | Id<"payouts"> | FK | |
+| `number` | number | 1, 2, 3… | Order within the payout |
+| `amount` / `method` / `phone` | | | What was sent, and where |
+| `startedAt` / `endedAt` | number | | |
+| `outcome` | string | `sending`\|`completed`\|`pending`\|`failed`\|`refused`\|`conflict`\|`unknown`\|`not_paid` | `refused`: 400, 401, 403 or 429. `not_paid`: confirmed by NabooPay support |
+| `orderId` | string | optional | NabooPay `order_id` |
+| `error`, `legacy`, `supportReference` | | optional | |
 
 ### extensionRequests
 Cause-deadline extensions (DB-11) and proof delays, or sursis (DB-12). Each is decided by a moderator (DT-30).
@@ -390,6 +406,9 @@ CREATE INDEX by_late_refund            ON donations (lateRefundFlaggedAt); -- la
 CREATE INDEX by_status                 ON refundRequests (status);
 CREATE INDEX by_donation               ON refundRequests (donationId);
 CREATE INDEX by_status_created         ON payouts (status, createdAt);     -- worker + reconciliation
+CREATE INDEX by_payout                 ON payoutAttempts (payoutId, number);
+CREATE INDEX by_order                  ON payoutAttempts (orderId);        -- which NabooPay orders are ours
+CREATE INDEX by_phone                  ON payoutAttempts (phone);          -- identical payouts to one number
 CREATE INDEX by_cause                  ON proofs (causeId);
 CREATE INDEX by_status                 ON proofs (status);
 CREATE INDEX by_proof                  ON proofItems (proofId);
