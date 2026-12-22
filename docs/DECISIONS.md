@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Last Updated** | 31 October 2026 (rev. 6: Sprint 4 payment details in DT-3, DT-7 and DT-24. Rev. 5: DB-16 NabooPay money circuit, DB-17 suspended structures, DB-18 payments confirmed after a cause closes) |
+| **Last Updated** | 22 December 2026 (DB-19 public causes. Rev. 6, 31 October 2026: Sprint 4 payment details in DT-3, DT-7 and DT-24. Rev. 5: DB-16 NabooPay money circuit, DB-17 suspended structures, DB-18 payments confirmed after a cause closes) |
 | **Status** | Authoritative. If another document disagrees with this log, this log wins and the other document is a bug |
 
 Two kinds of entries:
@@ -35,6 +35,7 @@ Product questions that are still open live in `BOARD_QUESTIONS.md` (French). Eac
 | **DB-16** | **The money circuit is confirmed** (Q4, 31/10/2026): donations go to **SUNUSOCIAL's NabooPay merchant account**, stay held there until the cause ends, and are then paid out **automatically** to the structure (or refunded) | DT-3 and DT-4 stand as written. SUNUSOCIAL still has to open the account, pass KYB and send the keys (`BOARD_QUESTIONS.md` E1); until then the app runs with `PAYMENT_PROVIDER=mock` |
 | **DB-17** | **A suspended structure's causes are hidden** (G4, 31/10/2026) until the suspension is lifted. *(The PARCOURS proposal, visible with a banner, was not retained.)* | The feed, Coup de cœur, "Causes similaires" and the detail page hide them (DT-34), and they take no new donations: `donations.createCheckout` refuses them |
 | **DB-18** | **A payment confirmed after its cause has closed is refunded, with a clear message** (G15, 31/10/2026) | The donation does not count toward the cause. It is refunded automatically at the **net** amount (DB-13) to the donor's phone, and the donor is told plainly why (notification + SMS: the cause was already closed, how much is refunded, similar causes). Details: DT-7 |
+| **DB-19** | **Causes are visible without an account** (15/12/2026). Visitors browse the feed and the cause pages read-only; donating still needs a donor account. The blood module stays private: a public page explains the programme with a "Devenir donneur" button, and live alerts are never public | `causes.list`, `causes.featured` and `causes.get` are public and return only what the pages show (DT-34). `/causes` and `/don-de-sang` need no session; `/profil`, `/sang`, `/structure` and `/hopital` still do. "Faire un don" sends a visitor to login or signup, then back to the cause |
 | **DB-15** | **Payout account:** the responsible person chooses Orange Money or Wave and gives the number and their own name. **The number is verified by an SMS code** (agreed 29/10). **Structure onboarding has 2 phases**: phase 1 at signup, phase 2 later to collect the structure's full information | `structures.payout` holds the responsible's account. A NabooPay payout only needs the method and the number, so phase 1 is enough to pay a structure. `onboardingPhase` is tracked. What phase 2 collects, and what it unlocks, is open (`BOARD_QUESTIONS.md` Q5) |
 
 ### Note: the money flow goes through SUNUSOCIAL's NabooPay account
@@ -197,7 +198,10 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 
 **DT-8 — Cause statuses:** `pending_review` | `active` | `refused` | `withdrawn` | `closed` | `deleted`, plus the timestamps `submittedAt`, `approvedAt`, `closedAt`, `fundsReleasedAt`.
 
-**DT-34 — The causes feed (donor read path).** *(Rev. 4)*
+**DT-34 — The causes feed (public read path).** *(Rev. 4; public since DB-19)*
+- **Who may read.** Anyone, signed in or not: the three queries check no role, and every caller gets the same answer. So they return only what the pages show: the structure's name, commune and region, never its id, contacts, payout account, documents or moderation notes, and no donor identity (only the donor count). A field added to these views becomes public; the exact shape is tested in `convex/causes.test.ts`. Page size stays capped at 48. The banner is the only file served.
+- **What each role sees on these pages.** Donor: the donor navigation and the donation modal. Structure and hospital: read-only, with a link back to their space and no donate button (the server refuses their donations). Visitor: "Se connecter" and "Créer un compte". After signing in, a donor returns to the page they came from; a structure or hospital always lands in its own space (`afterLoginPath`).
+- **Blood information page** (`/don-de-sang`): static text only. It must not query alerts, hospitals or counts.
 - **Who sees a cause.** The feed, the Coup de cœur slot and "Causes similaires" show only **listed** causes: `active`, from a structure that is `approved` **and not suspended**. The detail page also shows a `closed` cause of such a structure. Everything else reads as "not found" (`causes.get` returns `null`).
 - *Suspended structures* (G4, decided: **DB-17**): a suspended structure's causes are **hidden**, everywhere, until the suspension is lifted.
 - **Order and filters.** Default: soonest deadline first. **Récent**: newest approval first. **Urgent**: `urgency = urgent`. **Presque atteint**: at least `ALMOST_REACHED_PERCENT = 75` % of the goal (the prototype's threshold; a UI constant in `lib/causes.ts`, not a board rule). One filter at a time, combinable with a category.

@@ -56,7 +56,7 @@ Rules for the handover:
    - Optional: delivery receipts through a callback URL; balance via `GET https://api.orange.com/sms/admin/v1/contracts`.
    - These facts come from Orange's Africa and Middle East guide, not a Senegal-specific page, so confirm with a real send.
    - Remove the production refusal of non-console providers in `lib/config.ts` only for the implemented provider.
-3. **Public visitor pages:** remove `/causes` from `PROTECTED_PREFIXES` (`lib/authz.ts`) and make sure the cause queries and the page work without a session; keep `/profil`, `/sang`, `/structure`, `/hopital` protected; add the public blood information page.
+3. **Public visitor pages** (written; `DECISIONS.md` DB-19 and DT-34): `/causes` and `/causes/[id]` work without a session, `/profil`, `/sang`, `/structure`, `/hopital` stay protected, and `/don-de-sang` is the public blood information page. Still to do: the board validates the wording of that page (`BOARD_QUESTIONS.md` Q10), and `/` is still the temporary landing page ("Version de développement" badge), to replace before launch.
 4. Set the default `minDonation` back to 500 in `lib/config.ts` (the 100 value is a TEMP test change that must never be committed) and remove the `MIN_DONATION` variable from the new deployment.
 5. Commit the local infra changes: `MODERATION_ONLY` in `proxy.ts`, `.vercel` in `.gitignore`.
 6. Open the PR. There is no `integration` branch any more and `CLAUDE.md` forbids PRs into `dev` during the integration phase, so the target must be confirmed first. Commits: author `3am.mouha`, no AI attribution, never merge.

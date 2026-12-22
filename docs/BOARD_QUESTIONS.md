@@ -27,6 +27,7 @@ Merci pour vos réponses. Voici ce que nous avons retenu, pour validation finale
 | Historique d'activité | Les actions des donateurs sont enregistrées : inscription, connexions, dons, modifications du profil |
 | Circuit de l'argent (Q4) | **Validé le 31/10/2026** : les dons arrivent sur le compte marchand NabooPay de SUNUSOCIAL, y restent bloqués jusqu'à la fin de la cause, puis sont versés automatiquement |
 | Structure suspendue (G4) | **Décidé le 31/10/2026** : les causes d'une structure suspendue sont **masquées** (plus de nouveaux dons) jusqu'à la levée de la suspension |
+| Accès sans compte | **Décidé le 15/12/2026** : les causes sont visibles **sans compte**, en lecture seule. Il faut un compte donateur pour donner. Les alertes de sang ne sont **jamais publiques** : une page publique explique seulement le programme |
 | Paiement confirmé après la clôture (G15) | **Décidé le 31/10/2026** : le don est **remboursé automatiquement** au montant net, et le donateur reçoit un **message clair** qui explique pourquoi |
 
 Il reste les questions ci-dessous (parties A à C), la liste de ce que SUNUSOCIAL doit créer et nous transmettre (partie E), et l'organisation du lancement (partie F). Le développement peut avancer sans attendre, mais **le lancement en dépend**.
@@ -127,6 +128,11 @@ Il faut, en français : des **conditions générales d'utilisation**, une **poli
 
 **À décider :** qui les rédige ?
 
+### Q10 — Texte de la page publique « Don de sang »
+La page `/don-de-sang` explique le programme aux visiteurs. Ses conditions « Avant de venir » viennent de la maquette : 18 à 65 ans, plus de 50 kg, avoir mangé et bu, apporter une pièce d'identité, aptitude confirmée par le médecin.
+
+**À valider :** ces conditions, par un médecin ou le CNTS, puisqu'elles deviennent publiques, ainsi que le texte des quatre étapes.
+
 ---
 
 ## F. Organisation du lancement
@@ -210,6 +216,7 @@ Une **carte de paiement au nom de SUNUSOCIAL**, à enregistrer sur Vercel et Con
 | Q7 | Statut juridique | Vérification NabooPay (E1) | 🔴 Haute |
 | Q8 | Déclaration CDP | Module don de sang | 🔴 Haute |
 | Q9 | CGU et politiques | Mise en ligne | 🟠 Moyenne |
+| Q10 | Texte de la page publique « Don de sang » | Mise en ligne | 🟠 Moyenne |
 | E1 | Compte NabooPay, vérification KYB, clés d'API, webhook | Encaissement des dons | 🔴 Haute |
 | E2–E6 | SMS, domaine, contacts, carte de paiement, contenus | Mise en ligne | 🟠 Moyenne |
 | F1–F3 | Date de lancement, structures pilotes, modération, objectifs | Ouverture au public | 🟠 Moyenne |
