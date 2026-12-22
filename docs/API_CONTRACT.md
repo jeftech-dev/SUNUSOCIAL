@@ -154,7 +154,7 @@ Paginated with Convex's standard pagination, for `usePaginatedQuery`.
   "category": "Alimentation",     // optional: Santé|Alimentation|Matériel
   "filter": "urgent",             // optional, one at a time: urgent|almost|recent
   "query": "lait",                // optional; searches cause titles (first 100 characters kept)
-  "paginationOpts": { "numItems": 12, "cursor": null }   // numItems capped at 48
+  "paginationOpts": { "numItems": 12, "cursor": null }   // numItems capped at 48; at most 200 causes read per call
 }
 ```
 Order: soonest deadline first; `recent` = newest approval first; with `query`, by relevance (`recent` then has no effect). `urgent` = urgency `urgent`; `almost` = at least 75 % of the goal (`ALMOST_REACHED_PERCENT`).

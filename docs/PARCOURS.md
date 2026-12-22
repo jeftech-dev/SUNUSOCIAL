@@ -375,7 +375,7 @@ sequenceDiagram
   Note over D,H: S29 · Le donneur répond à une alerte
   D->>Y: ▶ Je peux donner · Choisit un créneau de<br/>passage
   D->>Y: ▶ Confirmer ma venue · Confirme
-  Y->>H: Nouveau donneur attendu : prénom et groupe<br/>seulement, jamais l'adresse
+  Y->>H: Nouveau donneur attendu : prénom, groupe,<br/>commune et créneau, jamais l'adresse
   Y->>D: Rappel par SMS environ 2 h avant le créneau
   D->>Y: ▶ Annuler ma venue · Ne peut plus venir
   Note over D,H: ⚠ G14 non décidé · Annuler sa venue pour un don de sang

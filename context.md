@@ -66,7 +66,7 @@ There are **three** distinct user types, each with a separate experience:
 - **Moderator:** separate platform (own subdomain), email + password + SMS two-factor code, no role selector.
 - **Sessions** last at most one week for every role.
 
-Note: donors must be logged in to see and donate to causes — the account exists so each
+Note: anyone can see the causes (DB-19), but donors must be logged in to donate — the account exists so each
 donation can be tied to a known phone number.
 
 ---

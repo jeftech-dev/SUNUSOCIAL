@@ -74,6 +74,8 @@ The feature-by-feature sprint plan: what gets built, in what order, with a visib
 ---
 
 #### Sprint 3 — Causes feed + detail (donor read path)
+> Since DB-19 (15/12/2026), the feed and the cause pages are public and live in `app/(public)/`; only donating needs a donor account. The sprint text below, and the Sprint 2 line about reaching the feed, describe what was built at the time.
+
 **Goal:** a logged-in donor can browse and open causes.
 **Deliverable:** the causes feed with categories, filters, featured slot, and a full cause detail page.
 

@@ -34,7 +34,7 @@ Structure, hospital and moderator sessions must complete `otp.verifyLogin` (SMS 
 **Public (no session) reads:**
 - Landing content and the **public proofs feed** (validated proof dossiers) — visible without an account.
 
-Everything else requires a session. **Donors must be logged in to view and donate to causes.** Moderation functions require a moderator session and live behind the separate moderation URL.
+Everything else requires a session. **Donors must be logged in to donate; viewing causes is public (DB-19).** Moderation functions require a moderator session and live behind the separate moderation URL.
 
 ## Resource Map
 

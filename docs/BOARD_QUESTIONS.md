@@ -131,7 +131,10 @@ Il faut, en français : des **conditions générales d'utilisation**, une **poli
 ### Q10 — Texte de la page publique « Don de sang »
 La page `/don-de-sang` explique le programme aux visiteurs. Ses conditions « Avant de venir » viennent de la maquette : 18 à 65 ans, plus de 50 kg, avoir mangé et bu, apporter une pièce d'identité, aptitude confirmée par le médecin.
 
-**À valider :** ces conditions, par un médecin ou le CNTS, puisqu'elles deviennent publiques, ainsi que le texte des quatre étapes.
+**À valider :** ces conditions, par un médecin ou le CNTS, puisqu'elles deviennent publiques, ainsi que les textes rédigés par l'équipe technique :
+- les quatre étapes ;
+- l'appel à l'inscription : « L'inscription est gratuite. Vous pouvez désactiver les alertes à tout moment depuis votre espace. » ;
+- la note sur les données de santé : « Votre groupe sanguin est une donnée de santé. Un hôpital ne le voit que si vous confirmez votre venue, avec votre prénom, votre commune et votre créneau, jamais votre adresse. Les alertes en cours ne sont visibles que par les donneurs connectés. »
 
 ---
 

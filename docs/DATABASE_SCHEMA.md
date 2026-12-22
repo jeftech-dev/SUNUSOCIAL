@@ -466,7 +466,7 @@ POLICY alerts_write_owner     ON bloodAlerts     USING (hospitalId = auth.struct
 POLICY alerts_close_mod       ON bloodAlerts     USING (auth.role() = 'moderator');   -- close/disable only
 POLICY stock_write_owner      ON bloodStock      USING (hospitalId = auth.structureId());
 
--- Donor blood data is health data: owner only; hospitals see first name + group via bloodResponses.
+-- Donor blood data is health data: owner only; hospitals see first name, group, commune and slot via bloodResponses.
 POLICY donor_blood_private    ON donorProfiles   USING (userId = auth.userId());
 
 -- Moderators (separate subdomain, MFA-verified) read all queues and write decisions.

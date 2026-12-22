@@ -419,7 +419,7 @@ SCENARIOS = [
     SC("S29", "Don de sang", "Le donneur répond à une alerte", [
         M("D", "Y", "Choisit un créneau de passage", "Je peux donner"),
         M("D", "Y", "Confirme", "Confirmer ma venue"),
-        M("Y", "H", "Nouveau donneur attendu : prénom et groupe seulement, jamais l'adresse"),
+        M("Y", "H", "Nouveau donneur attendu : prénom, groupe, commune et créneau, jamais l'adresse"),
         M("Y", "D", "Rappel par SMS environ 2 h avant le créneau"),
         M("D", "Y", "Ne peut plus venir", "Annuler ma venue"),
         GAP("G14"),
