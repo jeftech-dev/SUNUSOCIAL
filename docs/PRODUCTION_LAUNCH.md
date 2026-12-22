@@ -52,7 +52,7 @@ Rules for the handover:
 2. **Orange SMS provider** in `lib/sms/` (written, with mocked tests; behaviour in `DECISIONS.md` DT-29. Still to do: one real send, gate 3):
    - Token: `POST https://api.orange.com/oauth/v3/token`, `Authorization: Basic …`, body `grant_type=client_credentials`; the token lasts 3 600 s, cache it with a margin and refetch on a 401 code 42.
    - Send: `POST https://api.orange.com/smsmessaging/v1/outbound/tel%3A%2B2210000/requests` with `Authorization: Bearer …` and body `{"outboundSMSMessageRequest":{"address":"tel:+221…","senderAddress":"tel:+2210000","senderName":"…","outboundSMSTextMessage":{"message":"…"}}}`; success is 201 with a `Location` header. `senderName` is optional until the sender name is approved.
-   - Limits: 5 SMS per second, 160 characters per the Swagger. Errors: 400 invalid input or unapproved sender name, 401 token, 403 policy (probably also an empty bundle, unconfirmed), 429/503/504 retry with backoff. Never retry a 400 or 401 blindly.
+   - Limits: 5 SMS per second, 160 characters per the Swagger. Errors: 400 invalid input or unapproved sender name, 401 token, 403 policy (probably also an empty bundle, unconfirmed), 429/503 retry with backoff (504 on the token request only: a send answered 504 may have gone out). Never retry a 400 or 401 blindly.
    - Optional: delivery receipts through a callback URL; balance via `GET https://api.orange.com/sms/admin/v1/contracts`.
    - These facts come from Orange's Africa and Middle East guide, not a Senegal-specific page, so confirm with a real send.
    - Remove the production refusal of non-console providers in `lib/config.ts` only for the implemented provider.

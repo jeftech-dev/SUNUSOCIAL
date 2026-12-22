@@ -20,7 +20,7 @@ SMS one-time codes (DT-2): 6 digits, stored as a keyed hash (`OTP_HASH_SECRET`),
 ```json
 { "channel": "sms", "to": "+221 77 ••• 45 67", "expiresAt": 1761750000000 }
 ```
-**Errors:** `VALIDATION` (not a Senegalese mobile number), `RATE_LIMITED` (per-number limits, or "L'envoi de SMS est momentanément indisponible." once `SMS_DAILY_CAP` is reached or when the SMS provider fails, except for `password_reset`, see DT-2), `UNAUTHENTICATED` / `FORBIDDEN` (`login_2fa`).
+**Errors:** `VALIDATION` (not a Senegalese mobile number), `RATE_LIMITED` (per-number limits, or "L'envoi de SMS est momentanément indisponible." once `SMS_DAILY_CAP` is reached or when the SMS certainly did not go out; never for `password_reset`, see DT-2), `UNAUTHENTICATED` / `FORBIDDEN` (`login_2fa`).
 
 The answer never reveals whether an account exists: `donor_signup` on a registered number sends that number an "account exists" SMS instead of a code, and `password_reset` on an unknown number sends nothing. `login_2fa` asked again within 60 s by the same session (a page reload) keeps the code already sent and answers success.
 

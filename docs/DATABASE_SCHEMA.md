@@ -40,7 +40,7 @@ SMS one-time codes (DT-2).
 | `attempts` | number | max 5 | Failed attempts so far |
 | `expiresAt` | number | now + 10 min | |
 | `usedAt` | number | optional | |
-| `sendFailedAt` | number | optional | The SMS certainly did not go out: the code cannot be used (DT-2) |
+| `sendFailedAt` | number | optional | The SMS did not go out: this code cannot be used, the previous one still can (DT-2) |
 
 `authSessions` is extended with `mfaVerifiedAt?: number`. `requireRole()` rejects sessions of structures, hospitals and moderators until it is set. Sessions last at most 7 days (DB-8).
 
@@ -243,8 +243,24 @@ Récépissés / agréments uploaded during an organisation signup, until `regist
 | `phone` | string | E.164 | The responsible's phone whose `org_contact` code authorised the upload |
 | `createdAt` | number | required | |
 
+### smsQueue
+Notification SMS waiting to be sent, one at a time, by `notify.drainSms` (DT-29). A row is deleted just before its send. Sign-in codes never go through it.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `to` | string | E.164 | |
+| `text` | string | required | |
+| `priority` | number | lowest first | 0 notification, then blood alerts: 1 vitale, 2 urgente, 3 normale |
+| `alertId` | Id<"bloodAlerts"> | optional | Blood-alert call: dropped once the alert ends |
+| `queuedAt` | number | required | A notification over 1 hour late is dropped |
+
+Indexes: `by_priority`, `by_alert`.
+
+### smsWorker
+At most one row, `jobId` (Id<"_scheduled_functions">): the job now sending `smsQueue`.
+
 ### rateLimits
-Fixed-window counters for rate limits (DT-19): signup uploads per phone, email reset requests, the daily SMS cap, and the queue that spaces out notification SMS (`sms:queue`, where `windowStart` is when it is next free).
+Fixed-window counters for rate limits (DT-19): signup uploads per phone, email reset requests, the daily SMS cap.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
