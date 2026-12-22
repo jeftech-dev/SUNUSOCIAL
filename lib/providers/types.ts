@@ -87,6 +87,15 @@ export interface PayoutListItem {
   orderId: string;
   amount: number;
   status: string;
+  method?: Method;
+  /** Creation time in ms, when NabooPay gives a readable one. */
+  createdAt?: number;
+}
+
+export interface PayoutList {
+  items: PayoutListItem[];
+  /** False when some payouts may be missing (more pages, unreadable rows): it then proves nothing. */
+  complete: boolean;
 }
 
 export interface PaymentProvider {
@@ -102,7 +111,7 @@ export interface PaymentProvider {
   payout(input: PayoutInput): Promise<PayoutResult>;
   getPayout(orderId: string): Promise<PayoutInfo>;
   /** Payouts to a recipient since a timestamp — to resolve an `unknown` outcome without resending. */
-  listPayouts(filter: { recipientPhone: string; since: number }): Promise<PayoutListItem[]>;
+  listPayouts(filter: { recipientPhone: string; since: number }): Promise<PayoutList>;
   /** The `main` account balance in integer FCFA; checked before a payout (DT-4). */
   getBalance(): Promise<number>;
 }
@@ -110,10 +119,13 @@ export interface PaymentProvider {
 /** A failed provider call. `status` is the HTTP status, absent for network errors and timeouts. */
 export class PaymentProviderError extends Error {
   readonly status?: number;
-  constructor(message: string, status?: number) {
+  /** Set when NabooPay created an order but its answer could not be used: keep it to reconcile. */
+  readonly orderId?: string;
+  constructor(message: string, status?: number, orderId?: string) {
     super(message);
     this.name = "PaymentProviderError";
     this.status = status;
+    this.orderId = orderId;
   }
 }
 

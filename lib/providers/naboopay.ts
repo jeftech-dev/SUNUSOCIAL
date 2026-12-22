@@ -12,6 +12,7 @@ import {
   type PaymentProvider,
   type PayoutInfo,
   type PayoutInput,
+  type PayoutList,
   type PayoutListItem,
   type PayoutOutcome,
   type PayoutResult,
@@ -22,6 +23,8 @@ import {
 export const NABOOPAY_BASE_URL = "https://api.naboopay.com/api/v2";
 /** Well under NabooPay's own limits; a checkout that takes longer is reported as failed. */
 const REQUEST_TIMEOUT_MS = 10_000;
+/** NabooPay's maximum page size. */
+const LIST_LIMIT = 100;
 /** Product names are free text; keep them readable on the checkout page. */
 const MAX_PRODUCT_NAME = 100;
 
@@ -40,11 +43,11 @@ export interface NaboopayOptions {
   baseUrl?: string;
 }
 
-function asPayoutOutcome(value: unknown): PayoutOutcome {
+function asPayoutOutcome(value: unknown, orderId: string): PayoutOutcome {
   if (value === "completed" || value === "pending" || value === "failed") return value;
-  // `cancelled` and anything unexpected count as not-sent; the worker reconciles.
   if (value === "cancelled") return "failed";
-  throw new PaymentProviderError(`unexpected payout_status ${String(value)}`);
+  // Anything else says nothing about the money: the worker marks it `unknown` and reconciles.
+  throw new PaymentProviderError(`unexpected payout_status ${String(value)}`, undefined, orderId);
 }
 
 function asMethod(value: unknown): Method | undefined {
@@ -186,7 +189,7 @@ export function createNaboopayProvider(options: NaboopayOptions): PaymentProvide
       if (typeof data.order_id !== "string") {
         throw new PaymentProviderError("NabooPay payout answer lacks order_id");
       }
-      return { orderId: data.order_id, status: asPayoutOutcome(data.payout_status) };
+      return { orderId: data.order_id, status: asPayoutOutcome(data.payout_status, data.order_id) };
     },
 
     async getPayout(orderId): Promise<PayoutInfo> {
@@ -203,24 +206,39 @@ export function createNaboopayProvider(options: NaboopayOptions): PaymentProvide
       return { status };
     },
 
-    async listPayouts({ recipientPhone, since }): Promise<PayoutListItem[]> {
+    async listPayouts({ recipientPhone, since }): Promise<PayoutList> {
       const query = new URLSearchParams({
         recipient_phone: recipientPhone,
         start_date: new Date(since).toISOString(),
-        limit: "100",
+        limit: String(LIST_LIMIT),
       });
       const data = await request("payout", "GET", `/payouts?${query.toString()}`);
-      const rows = Array.isArray(data.payouts) ? data.payouts : [];
+      if (!Array.isArray(data.payouts)) {
+        throw new PaymentProviderError("NabooPay payout list answer lacks payouts");
+      }
+      const rows: unknown[] = data.payouts;
       const items: PayoutListItem[] = [];
       for (const row of rows) {
         if (row && typeof row === "object") {
           const r = row as Record<string, unknown>;
           if (typeof r.order_id === "string" && typeof r.amount === "number") {
-            items.push({ orderId: r.order_id, amount: r.amount, status: String(r.payout_status) });
+            const createdAt = typeof r.created_at === "string" ? Date.parse(r.created_at) : NaN;
+            items.push({
+              orderId: r.order_id,
+              amount: r.amount,
+              status: String(r.payout_status),
+              method: asMethod(r.selected_payment_method),
+              createdAt: Number.isNaN(createdAt) ? undefined : createdAt,
+            });
           }
         }
       }
-      return items;
+      const total = (data.pagination as { total_count?: unknown } | undefined)?.total_count;
+      const complete =
+        items.length === rows.length &&
+        rows.length < LIST_LIMIT &&
+        (typeof total !== "number" || total <= rows.length);
+      return { items, complete };
     },
 
     async getBalance(): Promise<number> {

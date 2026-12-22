@@ -129,6 +129,30 @@ export const PAYOUT_STATUSES = [
 ] as const;
 export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
 
+/**
+ * What became of one payout request to NabooPay (DT-4). `refused`: a documented 4xx, nothing was
+ * created. `conflict`: a 409. `not_paid`: NabooPay support confirmed it did not pay.
+ */
+export const PAYOUT_ATTEMPT_OUTCOMES = [
+  "sending",
+  "completed",
+  "pending",
+  "failed",
+  "refused",
+  "conflict",
+  "unknown",
+  "not_paid",
+] as const;
+export type PayoutAttemptOutcome = (typeof PAYOUT_ATTEMPT_OUTCOMES)[number];
+
+/** What a check with NabooPay established (convex/payouts.ts). */
+export const PAYOUT_VERDICTS = ["paid", "pending", "not_paid", "unproven", "unreadable"] as const;
+export type PayoutVerdict = (typeof PAYOUT_VERDICTS)[number];
+
+/** Why a payout cannot be retried now. */
+export type PayoutRetryBlocker =
+  "not_failed" | "not_proven" | "too_soon" | "account_change_pending" | "not_owed";
+
 /** Cause-deadline extensions and proof delays (DT-30). */
 export const EXTENSION_KINDS = ["cause_deadline", "proof_deadline"] as const;
 export type ExtensionKind = (typeof EXTENSION_KINDS)[number];
@@ -175,6 +199,34 @@ export type ProofItem = Doc<"proofItems">;
 export type ProofDeadline = Doc<"proofDeadlines">;
 export type DeletionRequest = Doc<"deletionRequests">;
 export type PayoutJob = Doc<"payouts">;
+
+/** One payout on the moderators' screen (`payoutReview.list`). The number is masked. */
+export interface PayoutReviewItem {
+  id: Id<"payouts">;
+  kind: PayoutKind;
+  status: PayoutStatus;
+  amount: number;
+  method: Method;
+  phone: string;
+  recipient: string;
+  /** The structure's approved account changed since the payout was created: the new one is paid. */
+  recipientChanged: boolean;
+  cause: string;
+  structureSuspended: boolean;
+  createdAt: number;
+  orderId: string | null;
+  lastCheck: { at: number; verdict: PayoutVerdict } | null;
+  attempts: { number: number; at: number; outcome: PayoutAttemptOutcome; orderId: string | null }[];
+  /** Null when the payout can be retried. */
+  retryBlocker: PayoutRetryBlocker | null;
+  /** When `too_soon` ends. */
+  retryAt: number | null;
+}
+
+export interface PayoutReviewList {
+  toReview: PayoutReviewItem[];
+  inQueue: PayoutReviewItem[];
+}
 export type ExtensionRequest = Doc<"extensionRequests">;
 export type Notification = Doc<"notifications">;
 export type AuditLogEntry = Doc<"auditLog">;

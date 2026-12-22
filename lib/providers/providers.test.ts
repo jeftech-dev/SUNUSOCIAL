@@ -270,9 +270,81 @@ describe("NabooPay provider", () => {
     const provider = createNaboopayProvider({ payoutKey: "pk", fetch: fetchMock });
     await expect(
       provider.listPayouts({ recipientPhone: "+221771234567", since: 0 }),
-    ).resolves.toEqual([{ orderId: "p1", amount: 5000, status: "completed" }]);
+    ).resolves.toEqual({
+      items: [{ orderId: "p1", amount: 5000, status: "completed" }],
+      complete: true,
+    });
     const [url] = fetchMock.mock.calls[0] as unknown as [string];
     expect(url).toContain("recipient_phone=%2B221771234567");
+  });
+
+  it("reads the method and creation date of listed payouts", async () => {
+    const provider = createNaboopayProvider({
+      payoutKey: "pk",
+      fetch: async () =>
+        jsonResponse(200, {
+          payouts: [
+            {
+              order_id: "p1",
+              amount: 5000,
+              payout_status: "failed",
+              selected_payment_method: "wave",
+              created_at: "2026-12-22T10:30:00Z",
+            },
+          ],
+          pagination: { page: 1, limit: 100, total_count: 1, total_pages: 1 },
+        }),
+    });
+    const { items } = await provider.listPayouts({ recipientPhone: "+221771234567", since: 0 });
+    expect(items[0]).toMatchObject({ method: "wave", createdAt: Date.UTC(2026, 11, 22, 10, 30) });
+  });
+
+  it.each([
+    ["more payouts than returned", { payouts: [], pagination: { total_count: 1 } }],
+    ["an unreadable row", { payouts: [{ order_id: "p1" }] }],
+    [
+      "a full page",
+      {
+        payouts: Array.from({ length: 100 }, (_, i) => ({
+          order_id: `p${i}`,
+          amount: 100,
+          payout_status: "failed",
+        })),
+      },
+    ],
+  ])("reports an incomplete list: %s", async (_label, body) => {
+    const provider = createNaboopayProvider({
+      payoutKey: "pk",
+      fetch: async () => jsonResponse(200, body),
+    });
+    const list = await provider.listPayouts({ recipientPhone: "+221771234567", since: 0 });
+    expect(list.complete).toBe(false);
+  });
+
+  it("refuses a list answer without payouts instead of reading it as empty", async () => {
+    const provider = createNaboopayProvider({
+      payoutKey: "pk",
+      fetch: async () => jsonResponse(200, { message: "ok" }),
+    });
+    await expect(
+      provider.listPayouts({ recipientPhone: "+221771234567", since: 0 }),
+    ).rejects.toThrow("lacks payouts");
+  });
+
+  it("keeps the order id of a payout whose status is not understood", async () => {
+    const provider = createNaboopayProvider({
+      payoutKey: "pk",
+      fetch: async () => jsonResponse(200, { order_id: "p9", payout_status: "processing" }),
+    });
+    await expect(
+      provider.payout({
+        method: "wave",
+        amount: 5000,
+        phone: "+221771234567",
+        name: "Awa Diop",
+        reason: "test",
+      }),
+    ).rejects.toMatchObject({ orderId: "p9", status: undefined });
   });
 
   it("verifies X-Signature over the raw body", async () => {

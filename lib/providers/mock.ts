@@ -10,7 +10,7 @@ import {
   type CheckoutResult,
   type PaymentProvider,
   type PayoutInfo,
-  type PayoutInput,
+  type PayoutList,
   type PayoutListItem,
   type PayoutResult,
   type TransactionInfo,
@@ -29,11 +29,19 @@ const MOCK_DEFAULT_BALANCE = 1_000_000_000;
  */
 function mockPayoutEnv(env: Record<string, string | undefined> = process.env) {
   return {
-    /** ok | pending | conflict | timeout | server_error | fail */
+    /**
+     * ok | pending | conflict | timeout | server_error | fail (refused with a 400) | failed (order
+     * created, then reported failed)
+     */
     mode: env.MOCK_PAYOUT_MODE ?? "ok",
     balance: Number(env.MOCK_PAYOUT_BALANCE ?? MOCK_DEFAULT_BALANCE),
-    /** What getPayout reports (pending-review polling). */
-    getStatus: env.MOCK_PAYOUT_GET_STATUS ?? "completed",
+    /**
+     * What getPayout reports, or `error` for a 503. By default a payout sent in `failed` mode reads
+     * as failed and any other as completed.
+     */
+    getStatus: env.MOCK_PAYOUT_GET_STATUS,
+    /** `error`: listPayouts answers 503. `partial`: it says that payouts are missing. */
+    listMode: env.MOCK_PAYOUT_LIST_MODE,
     /** When set, listPayouts returns one item of this amount (reconciliation). */
     reconcileAmount: env.MOCK_PAYOUT_RECONCILE_AMOUNT,
     /** The status of that reconciliation item (default completed). */
@@ -42,6 +50,8 @@ function mockPayoutEnv(env: Record<string, string | undefined> = process.env) {
     reconcileDecoyAmount: env.MOCK_PAYOUT_RECONCILE_DECOY_AMOUNT,
   };
 }
+
+const FAILED_ORDER_PREFIX = "mockfailed_";
 
 export const SIMULATOR_PATH = "/paiement/simulation";
 
@@ -85,11 +95,11 @@ export function createMockProvider(options: {
 
     async cancelTransaction() {},
 
-    async payout(input: PayoutInput): Promise<PayoutResult> {
+    async payout(): Promise<PayoutResult> {
       const { mode } = mockPayoutEnv();
       switch (mode) {
         case "pending":
-          return { orderId: mockPayoutOrderId(input), status: "pending" };
+          return { orderId: mockPayoutOrderId(), status: "pending" };
         case "conflict":
           throw new PaymentProviderError("mock: a payout is already in progress", 409);
         case "timeout":
@@ -97,28 +107,36 @@ export function createMockProvider(options: {
           throw new PaymentProviderError("mock: payout request timed out");
         case "server_error":
           throw new PaymentProviderError("mock: payout failed server-side", 503);
+        case "failed":
+          return { orderId: `${FAILED_ORDER_PREFIX}${mockPayoutOrderId()}`, status: "failed" };
         case "fail":
           throw new PaymentProviderError("mock: invalid payout request", 400);
         default:
-          return { orderId: mockPayoutOrderId(input), status: "completed" };
+          return { orderId: mockPayoutOrderId(), status: "completed" };
       }
     },
 
-    async getPayout(): Promise<PayoutInfo> {
+    async getPayout(orderId): Promise<PayoutInfo> {
       const { getStatus } = mockPayoutEnv();
+      if (getStatus === "error") throw new PaymentProviderError("mock: cannot read payout", 503);
       const status =
         getStatus === "pending" ||
         getStatus === "completed" ||
         getStatus === "failed" ||
         getStatus === "cancelled"
           ? getStatus
-          : "completed";
+          : orderId.startsWith(FAILED_ORDER_PREFIX)
+            ? "failed"
+            : "completed";
       return { status };
     },
 
-    async listPayouts({ recipientPhone }): Promise<PayoutListItem[]> {
-      const { reconcileAmount, reconcileStatus, reconcileDecoyAmount } = mockPayoutEnv();
-      if (reconcileAmount === undefined) return [];
+    async listPayouts({ recipientPhone }): Promise<PayoutList> {
+      const { reconcileAmount, reconcileStatus, reconcileDecoyAmount, listMode } = mockPayoutEnv();
+      if (listMode === "error") throw new PaymentProviderError("mock: cannot list payouts", 503);
+      const complete = listMode !== "partial";
+      if (reconcileAmount === undefined) return { items: [], complete };
+      const createdAt = Date.now();
       const items: PayoutListItem[] = [];
       // A decoy comes first, so a correct matcher must look past amount alone (it is already claimed).
       if (reconcileDecoyAmount !== undefined) {
@@ -126,14 +144,16 @@ export function createMockProvider(options: {
           orderId: `mock_decoy_${recipientPhone}`,
           amount: Number(reconcileDecoyAmount),
           status: "completed",
+          createdAt,
         });
       }
       items.push({
         orderId: `mock_recon_${recipientPhone}`,
         amount: Number(reconcileAmount),
         status: reconcileStatus,
+        createdAt,
       });
-      return items;
+      return { items, complete };
     },
 
     async getBalance(): Promise<number> {
@@ -142,7 +162,7 @@ export function createMockProvider(options: {
   };
 }
 
-/** A deterministic mock payout order id, so repeated calls in a test are stable. */
-function mockPayoutOrderId(input: PayoutInput): string {
-  return `mockpay_${input.method}_${input.phone}_${input.amount}`;
+/** One id per payout, as NabooPay does: a retry gets a new one. */
+function mockPayoutOrderId(): string {
+  return `mockpay_${crypto.randomUUID()}`;
 }

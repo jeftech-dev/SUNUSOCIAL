@@ -33,6 +33,7 @@ type ReasonTarget =
 /** Mod 02: the structures / causes / proofs queues with approve / refuse / validate actions. */
 export function ModerationQueues() {
   const queues = useQuery(api.moderation.queues);
+  const payoutsToReview = useQuery(api.payoutReview.count);
   const decideStructure = useMutation(api.moderation.decideStructure);
   const decideCause = useMutation(api.moderation.decideCause);
   const decideProof = useMutation(api.moderation.decideProof);
@@ -106,6 +107,12 @@ export function ModerationQueues() {
           {fr.moderation.queuesTitle}
         </h1>
         <div className="flex flex-wrap gap-4">
+          <Link
+            href="/versements"
+            className="text-sm font-semibold text-brand-blue underline-offset-4 hover:underline"
+          >
+            {fr.payoutReview.link(payoutsToReview ?? 0)}
+          </Link>
           <Link
             href="/alertes"
             className="text-sm font-semibold text-brand-blue underline-offset-4 hover:underline"

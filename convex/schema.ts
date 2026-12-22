@@ -25,8 +25,10 @@ import {
   onboardingPhaseV,
   otpPurposeV,
   payoutAccountV,
+  payoutAttemptOutcomeV,
   payoutKindV,
   payoutStatusV,
+  payoutVerdictV,
   proofDeadlineReasonV,
   proofItemKindV,
   proofStatusV,
@@ -250,14 +252,44 @@ export default defineSchema({
     name: v.string(),
     status: payoutStatusV,
     providerOrderId: v.optional(v.string()),
-    /** Incremented on 409 retries only. */
+    /** Consecutive 409 answers; back to 0 when a moderator retries. */
     attempts: v.number(),
     error: v.optional(v.string()),
     createdAt: v.number(),
     completedAt: v.optional(v.number()),
+    /** When the worker last took the row (`sending`). */
+    claimedAt: v.optional(v.number()),
+    /** Last check with NabooPay, by a cron or a moderator. */
+    lastCheckAt: v.optional(v.number()),
+    lastCheckVerdict: v.optional(payoutVerdictV),
+    /** The moderators were told that an `unknown` outcome cannot be settled automatically. */
+    unresolvedAlertAt: v.optional(v.number()),
   })
     .index("by_status_created", ["status", "createdAt"])
     .index("by_order", ["providerOrderId"]),
+
+  /** One row per payout request sent to NabooPay; never deleted (DT-4). */
+  payoutAttempts: defineTable({
+    payoutId: v.id("payouts"),
+    /** 1, 2, 3… within the payout. */
+    number: v.number(),
+    amount: v.number(),
+    method: methodV,
+    phone: v.string(),
+    startedAt: v.number(),
+    endedAt: v.optional(v.number()),
+    outcome: payoutAttemptOutcomeV,
+    /** NabooPay's `order_id`, when it is known. */
+    orderId: v.optional(v.string()),
+    error: v.optional(v.string()),
+    /** Rebuilt from a payout older than this table: `startedAt` is the payout's creation date. */
+    legacy: v.optional(v.boolean()),
+    /** NabooPay support's answer, for `not_paid`. */
+    supportReference: v.optional(v.string()),
+  })
+    .index("by_payout", ["payoutId", "number"])
+    .index("by_order", ["orderId"])
+    .index("by_phone", ["phone"]),
 
   // -------------------------------------------------------------------------
   // Proofs

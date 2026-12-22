@@ -10,6 +10,11 @@ import type {
   CauseStatus,
   DonationStatus,
   Method,
+  PayoutAttemptOutcome,
+  PayoutKind,
+  PayoutRetryBlocker,
+  PayoutStatus,
+  PayoutVerdict,
   ProofItemKind,
   StructureStatus,
   Urgency,
@@ -560,6 +565,89 @@ export const fr = {
     confirmRefundReject: "Refuser le remboursement",
   },
 
+  /** Moderation: payouts that did not complete (/versements, DT-4). */
+  payoutReview: {
+    title: "Versements à vérifier",
+    link: (count: number) => (count > 0 ? `Versements à vérifier (${count})` : "Versements"),
+    intro:
+      "«\u00a0Vérifier\u00a0» interroge NabooPay sans envoyer d'argent. «\u00a0Relancer\u00a0» n'est possible que si NabooPay confirme que rien n'a été payé.",
+    empty: "Aucun versement à vérifier.",
+    queueTitle: "En file d'attente",
+    kinds: {
+      release: "Versement à la structure",
+      refund: "Remboursement d'un don",
+    } satisfies Record<PayoutKind, string>,
+    status: {
+      queued: "En file d'attente",
+      sending: "Envoi en cours",
+      completed: "Payé",
+      pending_review: "En vérification chez NabooPay",
+      unknown: "Résultat inconnu",
+      failed: "Échoué",
+    } satisfies Record<PayoutStatus, string>,
+    recipient: (name: string, method: string, phone: string) => `${name} · ${method} · ${phone}`,
+    recipientChanged:
+      "Le compte de réception de la structure a changé\u00a0: une relance ira sur le compte validé affiché ici.",
+    suspended:
+      "Structure suspendue. La suspension ne bloque pas le versement des fonds de cette cause.",
+    createdAt: (date: string) => `Créé le ${date}`,
+    reference: (orderId: string) => `Référence NabooPay\u00a0: ${orderId}`,
+    attemptsTitle: (count: number) => `Historique des envois (${count})`,
+    attempt: (number: number, date: string, outcome: string) =>
+      `Envoi ${number}, ${date}\u00a0: ${outcome}`,
+    outcomes: {
+      sending: "envoi en cours",
+      completed: "payé",
+      pending: "en vérification chez NabooPay",
+      failed: "échoué chez NabooPay",
+      refused: "demande refusée par NabooPay",
+      conflict: "NabooPay occupé, rien envoyé",
+      unknown: "résultat inconnu",
+      not_paid: "non payé, confirmé par le support NabooPay",
+    } satisfies Record<PayoutAttemptOutcome, string>,
+    lastCheck: (date: string, result: string) =>
+      `Dernière vérification le ${date}\u00a0: ${result}`,
+    verdictShort: {
+      paid: "payé",
+      pending: "en cours chez NabooPay",
+      not_paid: "non payé",
+      unproven: "impossible à confirmer",
+      unreadable: "NabooPay n'a pas répondu",
+    } satisfies Record<PayoutVerdict, string>,
+    recheck: "Vérifier",
+    rechecking: "Vérification…",
+    retry: "Relancer",
+    retrying: "Relance…",
+    verdict: {
+      paid: "NabooPay confirme que ce versement a été payé. Il est marqué comme payé.",
+      pending: "NabooPay traite encore ce versement. Ne le relancez pas.",
+      not_paid: "NabooPay confirme que rien n'a été payé.",
+      unproven:
+        "NabooPay ne permet pas de confirmer si ce versement a été payé. Pour éviter de payer deux fois, il ne peut pas être relancé. Contactez le support NabooPay.",
+      unreadable: "NabooPay ne répond pas. Rien n'a été envoyé. Réessayez dans quelques minutes.",
+    } satisfies Record<PayoutVerdict, string>,
+    retried:
+      "Versement relancé. NabooPay sera interrogé une dernière fois juste avant l'envoi de l'argent.",
+    confirmTitle: "Relancer ce versement\u00a0?",
+    confirmBody: (amount: string, recipient: string) =>
+      `${amount} seront envoyés à ${recipient}. Un envoi d'argent ne peut pas être annulé.`,
+    confirmLabel: "Relancer le versement",
+    reasonLabel: "Motif de la relance (conservé dans l'historique)",
+    reasonRequired: "Indiquez le motif de la relance.",
+    notFound: "Ce versement n'existe pas.",
+    notCheckable: "Ce versement est déjà payé, en file d'attente ou en cours d'envoi.",
+    blockers: {
+      not_failed: "Seul un versement échoué peut être relancé. Son état a peut-être changé.",
+      not_proven:
+        "Rien ne prouve que ce versement n'a pas été payé\u00a0: il ne peut pas être relancé. Contactez le support NabooPay.",
+      too_soon: "Relance possible 5 minutes après le dernier envoi.",
+      account_change_pending:
+        "Un changement du compte de réception attend votre décision. Traitez-le avant de relancer.",
+      not_owed:
+        "Les dons concernés ont changé depuis ce versement\u00a0: il ne peut pas être relancé. Contactez l'équipe technique.",
+    } satisfies Record<PayoutRetryBlocker, string>,
+  },
+
   /** 03 Accueil donateur. */
   feed: {
     hello: (firstName: string) => `Bonjour ${firstName} 👋`,
@@ -786,7 +874,11 @@ export const fr = {
     payoutFailedDetail: (payoutId: string, error: string) =>
       `versement ${payoutId} échoué\u00a0: ${error}`,
     payoutUnresolvedDetail: (payoutId: string) =>
-      `versement ${payoutId} non résolu après réconciliation`,
+      `versement ${payoutId} au résultat inconnu, NabooPay ne permet pas de le confirmer`,
+    payoutInReviewDetail: (payoutId: string) =>
+      `versement ${payoutId} en vérification chez NabooPay`,
+    payoutDuplicateDetail: (payoutId: string, orderId: string) =>
+      `versement ${payoutId} peut-être payé deux fois (référence NabooPay ${orderId}), contactez NabooPay`,
     payoutBalanceLowDetail: (balance: string, count: number) =>
       `solde insuffisant (${balance}) pour ${count} versement(s) en attente`,
     payoutBalanceDriftDetail: (balance: string) => `solde (${balance}) inférieur aux fonds dus`,
@@ -842,6 +934,7 @@ export const fr = {
   },
 
   dates: {
+    at: (date: string, time: string) => `${date} à ${time}`,
     months: [
       "janvier",
       "février",
