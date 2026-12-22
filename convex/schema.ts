@@ -84,6 +84,8 @@ export default defineSchema({
     attempts: v.number(),
     expiresAt: v.number(),
     usedAt: v.optional(v.number()),
+    /** The SMS did not go out (provider failure): the code cannot be used. */
+    sendFailedAt: v.optional(v.number()),
   })
     .index("by_phone_purpose", ["phone", "purpose"])
     .index("by_session", ["sessionId"]),

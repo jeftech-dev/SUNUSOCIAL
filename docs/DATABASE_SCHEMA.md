@@ -40,6 +40,7 @@ SMS one-time codes (DT-2).
 | `attempts` | number | max 5 | Failed attempts so far |
 | `expiresAt` | number | now + 10 min | |
 | `usedAt` | number | optional | |
+| `sendFailedAt` | number | optional | The SMS certainly did not go out: the code cannot be used (DT-2) |
 
 `authSessions` is extended with `mfaVerifiedAt?: number`. `requireRole()` rejects sessions of structures, hospitals and moderators until it is set. Sessions last at most 7 days (DB-8).
 
@@ -243,7 +244,7 @@ Récépissés / agréments uploaded during an organisation signup, until `regist
 | `createdAt` | number | required | |
 
 ### rateLimits
-Fixed-window counters for rate limits (DT-19): signup uploads per phone, email reset requests, the daily SMS cap.
+Fixed-window counters for rate limits (DT-19): signup uploads per phone, email reset requests, the daily SMS cap, and the queue that spaces out notification SMS (`sms:queue`, where `windowStart` is when it is next free).
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|

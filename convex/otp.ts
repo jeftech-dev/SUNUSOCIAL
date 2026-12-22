@@ -12,7 +12,7 @@ import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 
 import { loadConfig } from "../lib/config";
-import { getSmsProvider } from "../lib/sms";
+import { getSmsProvider, SmsProviderError, type SmsProvider } from "../lib/sms";
 import { fr } from "../lib/strings.fr";
 import type { OtpPurpose } from "../lib/types";
 import { maskPhone, normalizePhone } from "../lib/validation";
@@ -28,7 +28,7 @@ import {
 import { logAudit } from "./audit";
 import { hashOtp, randomOtpCode } from "./lib/crypto";
 import { appError } from "./lib/errors";
-import { hitRateLimit } from "./lib/rateLimit";
+import { hitRateLimit, releaseRateLimit } from "./lib/rateLimit";
 import { otpPurposeV } from "./validators";
 
 export const OTP_TTL_MS = 10 * 60 * 1000;
@@ -96,6 +96,16 @@ export const send = action({
       }
     }
 
+    // Resolved first, for every number alike: a misconfigured provider must not consume a send,
+    // nor answer differently for a number that has an account.
+    let provider: SmsProvider;
+    try {
+      provider = getSmsProvider();
+    } catch (error) {
+      console.error("[otp] SMS provider is not usable:", error);
+      throw appError("RATE_LIMITED", fr.errors.smsUnavailable);
+    }
+
     const code = randomOtpCode();
     const issued = await ctx.runMutation(internal.otp.issue, {
       purpose,
@@ -116,10 +126,20 @@ export const send = action({
       );
     }
     if (!issued.reused && message !== null) {
-      await getSmsProvider().send(
-        phone,
-        message === "code" ? fr.sms.code(code) : fr.sms.accountExists,
-      );
+      try {
+        await provider.send(phone, message === "code" ? fr.sms.code(code) : fr.sms.accountExists);
+      } catch (error) {
+        console.error(`[otp] ${purpose} SMS failed:`, error);
+        // A reset for an unknown number sends nothing and succeeds, so a failure that only known
+        // numbers can meet would reveal the account: the caller gets the usual answer.
+        if (purpose !== "password_reset") {
+          // When the SMS may still arrive, its code stays valid and the usual wait applies.
+          if (!(error instanceof SmsProviderError && error.maybeSent)) {
+            await ctx.runMutation(internal.otp.markSendFailed, { otpId: issued.otpId });
+          }
+          throw appError("RATE_LIMITED", fr.errors.smsUnavailable);
+        }
+      }
     }
     return { channel: "sms", to: maskPhone(phone), expiresAt: issued.expiresAt };
   },
@@ -159,17 +179,19 @@ export const issue = internalMutation({
     ctx,
     { delivered, ...args },
   ): Promise<
-    | { ok: true; expiresAt: number; reused: boolean }
+    | { ok: true; otpId: Id<"otpCodes">; expiresAt: number; reused: boolean }
     | { ok: false; reason: "cooldown" | "limit" | "unavailable"; retryAfterMs: number }
   > => {
     const now = Date.now();
-    const today = await ctx.db
+    const sends = await ctx.db
       .query("otpCodes")
       .withIndex("by_phone_purpose", (q) => q.eq("phone", args.phone).eq("purpose", args.purpose))
       .order("desc")
       .filter((q) => q.gt(q.field("_creationTime"), now - OTP_DAY_MS))
       .collect();
-    const last = today[0];
+    // A failed send skips the 60 s wait and the daily limit, but counts toward the 10-minute one.
+    const today = sends.filter((row) => row.sendFailedAt === undefined);
+    const last = sends[0]?.sendFailedAt === undefined ? sends[0] : undefined;
     if (last && now - last._creationTime < OTP_COOLDOWN_MS) {
       // A reload of the 2FA step: the code sent to this session moments ago is still good.
       if (
@@ -178,7 +200,7 @@ export const issue = internalMutation({
         last.usedAt === undefined &&
         last.attempts < OTP_MAX_ATTEMPTS
       ) {
-        return { ok: true, expiresAt: last.expiresAt, reused: true };
+        return { ok: true, otpId: last._id, expiresAt: last.expiresAt, reused: true };
       }
       return {
         ok: false,
@@ -186,7 +208,7 @@ export const issue = internalMutation({
         retryAfterMs: last._creationTime + OTP_COOLDOWN_MS - now,
       };
     }
-    const recent = today.filter((row) => row._creationTime > now - OTP_SEND_WINDOW_MS);
+    const recent = sends.filter((row) => row._creationTime > now - OTP_SEND_WINDOW_MS);
     if (recent.length >= OTP_MAX_SENDS) {
       const oldest = recent[recent.length - 1];
       return {
@@ -215,8 +237,19 @@ export const issue = internalMutation({
       }
     }
     const expiresAt = now + OTP_TTL_MS;
-    await ctx.db.insert("otpCodes", { ...args, attempts: 0, expiresAt });
-    return { ok: true, expiresAt, reused: false };
+    const otpId = await ctx.db.insert("otpCodes", { ...args, attempts: 0, expiresAt });
+    return { ok: true, otpId, expiresAt, reused: false };
+  },
+});
+
+/** The SMS certainly did not go out: its code is void and the global cap gets the send back. */
+export const markSendFailed = internalMutation({
+  args: { otpId: v.id("otpCodes") },
+  handler: async (ctx, { otpId }): Promise<void> => {
+    const row = await ctx.db.get(otpId);
+    if (!row || row.sendFailedAt !== undefined) return;
+    await ctx.db.patch(otpId, { sendFailedAt: Date.now() });
+    if (row.purpose !== "login_2fa") await releaseRateLimit(ctx, SMS_DAILY_CAP_KEY);
   },
 });
 
@@ -225,7 +258,7 @@ export const issue = internalMutation({
 // ---------------------------------------------------------------------------
 
 /**
- * Checks `code` against the latest code for this number and purpose (and session, for 2FA).
+ * Checks `code` against the latest code sent for this number and purpose (and session, for 2FA).
  * Counts a failed attempt, but does not mark the code used: see `claimOtp`.
  */
 export async function verifyOtp(
@@ -236,6 +269,7 @@ export async function verifyOtp(
     .query("otpCodes")
     .withIndex("by_phone_purpose", (q) => q.eq("phone", args.phone).eq("purpose", args.purpose))
     .order("desc")
+    .filter((q) => q.eq(q.field("sendFailedAt"), undefined))
     .first();
   if (!latest || latest.usedAt !== undefined) return { ok: false, reason: "invalid" };
   if (args.sessionId !== undefined && latest.sessionId !== args.sessionId) {

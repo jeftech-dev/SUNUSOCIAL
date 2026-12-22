@@ -35,7 +35,7 @@ graph TD
   end
 
   PAY["Payment adapter<br/>NabooPay (mock in dev)"]
-  SMS["SMS gateway<br/>(codes, alerts — provider TBD)"]
+  SMS["SMS gateway<br/>(codes, alerts — Orange SMS API)"]
   MAIL["Resend<br/>(email: org resets, notices)"]
   WA["WhatsApp<br/>(contact link)"]
 
@@ -101,7 +101,7 @@ No sandbox keys yet (SUNUSOCIAL's account is pending, `BOARD_QUESTIONS.md` E1), 
 
 ### 3.6 SMS & notifications
 - **Purpose:** one `otp` module (donor signup verification, org/hospital/moderator 2FA, donor password reset) and `notify.send` (in-app + SMS + email).
-- **Framework:** SMS adapter selected by `SMS_PROVIDER` (`console` in dev/preview; real provider pending the board).
+- **Framework:** SMS adapter selected by `SMS_PROVIDER` (`console` in dev/preview, `orange` in production; DT-29). Files: `lib/sms/index.ts` (selector), `orange.ts` (adapter), `text.ts` (one SMS = 160 GSM-7 characters).
 - **Key responsibilities:** hashed, expiring, attempt-limited codes; rate limits per number; batched fan-out for blood alerts.
 
 ### 3.5 Blood module (within the app + Convex)
@@ -146,7 +146,7 @@ The hospital creates an alert (moderators can close or disable any alert) (blood
 | Convex (Pro) | Database, server functions, realtime, file storage | Part of ~45,000 FCFA/month infra, paid by client |
 | **NabooPay** (API v2) | Checkout (Orange Money, Wave), payouts (releases + refunds), balance | 3% per donation (DB-1). Unverified org capped at 200,000 XOF/month → KYB required. 100 req/60 s per endpoint |
 | Resend | Email: org password resets, notifications | Free tier likely sufficient at launch |
-| SMS gateway | Codes (signup, 2FA, reset), blood alerts, key notifications | **Required; provider, budget, sender ID pending** — `BOARD_QUESTIONS.md` Q1 |
+| SMS gateway | Codes (signup, 2FA, reset), blood alerts, key notifications | **Required.** Orange SMS API Senegal (DT-29); account, bundle and sender name pending |
 | WhatsApp | Contact fallback (in-kind, questions) | Deep link to SUNUSOCIAL's number; no API integration |
 | Unsplash | Placeholder imagery in the prototype only | Not used in production |
 

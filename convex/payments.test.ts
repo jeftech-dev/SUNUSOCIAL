@@ -454,7 +454,7 @@ describe("payments.simulatePayment", () => {
     const { client, donationId } = await checkout(t);
     vi.stubEnv("APP_ENV", "production");
     vi.stubEnv("PAYMENT_PROVIDER", "naboopay");
-    vi.stubEnv("SMS_PROVIDER", "twilio");
+    vi.stubEnv("SMS_PROVIDER", "orange");
     try {
       await expectAppError(
         client.action(api.payments.simulatePayment, { donationId, outcome: "paid" }),
