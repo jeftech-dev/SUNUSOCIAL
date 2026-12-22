@@ -36,13 +36,13 @@ const DESCRIPTION_MIN = 20;
 /** Largest feed page a client may ask for. */
 export const MAX_PAGE_SIZE = 48;
 /**
- * Most causes one `list` call may read, whatever the client sends: Convex ignores `numItems` when an
- * `endCursor` is given. Well above a page, so only a rare filter or an oversized range reaches it;
- * the answer is then `SplitRequired` and `usePaginatedQuery` loads the range in two halves.
- * Convex does not apply it to searches, which it caps itself (1,024 results).
+ * Most causes one `list` call answers with. Convex ignores `numItems` when the client gives an
+ * `endCursor`, and then enforces neither `maximumRowsRead` nor `maximumBytesRead` (checked on a real
+ * deployment; convex-test does enforce them), so the handler checks the size of the range itself.
  */
-export const MAX_ROWS_READ = 200;
-const MAX_BYTES_READ = 4 * 1024 * 1024;
+export const MAX_RANGE_SIZE = 2 * MAX_PAGE_SIZE;
+/** Most causes scanned for one page of a filter that few causes match. */
+const MAX_ROWS_READ = 1000;
 /** Longest search text kept; Convex search also caps the number of terms. */
 const MAX_SEARCH_LENGTH = 100;
 const SIMILAR_COUNT = 3;
@@ -115,13 +115,18 @@ export const list = query({
       ...args.paginationOpts,
       numItems: Math.min(Math.max(args.paginationOpts.numItems, 1), MAX_PAGE_SIZE),
       maximumRowsRead: MAX_ROWS_READ,
-      maximumBytesRead: MAX_BYTES_READ,
     });
+
+    // Too large a range gets no causes (nor their structures and banners): `usePaginatedQuery` answers `SplitRequired` by asking for the
+    // two halves. Searches have no split cursor (Convex caps them at 1,024 results): cut those.
+    if (result.page.length > MAX_RANGE_SIZE && result.splitCursor) {
+      return { ...result, page: [], pageStatus: "SplitRequired" as const };
+    }
 
     // A page can come back shorter than asked when a structure is no longer verified.
     const structureOf = structureLoader(ctx);
     const page: CauseCardView[] = [];
-    for (const cause of result.page) {
+    for (const cause of result.page.slice(0, MAX_RANGE_SIZE)) {
       const structure = await structureOf(cause.structureId);
       if (isListed(cause, structure) && structure) {
         page.push(await toCardView(ctx, cause, structure));

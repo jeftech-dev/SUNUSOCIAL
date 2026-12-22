@@ -47,7 +47,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
       home="/"
       nav={VISITOR_NAV}
       // Nothing while the session loads, so a signed-in donor never sees "Se connecter" flash by.
-      // Suspense: reading the query string must not make the static pages dynamic.
+      // Suspense: Next.js requires it around useSearchParams on a prerendered page.
       actions={
         me === null ? (
           <Suspense fallback={null}>

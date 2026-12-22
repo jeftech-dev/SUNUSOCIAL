@@ -7,7 +7,7 @@ import { computeFee } from "../lib/money";
 import type { CauseCardView, Role } from "../lib/types";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { MAX_PAGE_SIZE, MAX_ROWS_READ } from "./causes";
+import { MAX_PAGE_SIZE, MAX_RANGE_SIZE } from "./causes";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -263,43 +263,41 @@ describe("causes.list", () => {
     expect(new Set(paged.map((c) => c.id)).size).toBe(7);
   });
 
-  it("bounds what a visitor can read in one call, even with an endCursor", async () => {
+  it("bounds what a visitor gets in one call, even with an endCursor", async () => {
     const t = await seeded();
-    const extra = MAX_ROWS_READ + 20;
+    const extra = 2 * MAX_RANGE_SIZE + 10;
     for (let i = 0; i < extra; i++) await insertCause(t, { title: `Cause en nombre ${i}` });
-    const total = 7 + extra;
-    const page = (paginationOpts: {
-      cursor: string | null;
-      endCursor?: string;
-      maximumRowsRead?: number;
-    }) =>
-      t.query(api.causes.list, { paginationOpts: { numItems: MAX_PAGE_SIZE, ...paginationOpts } });
+    const page = (cursor: string | null, endCursor?: string) =>
+      t.query(api.causes.list, {
+        paginationOpts: { numItems: 1000, maximumRowsRead: 100_000, cursor, endCursor },
+      });
 
-    // Normal load-more never reaches the cap.
-    const paged = new Set<string>();
+    // Normal load-more: never more than a page, never a split.
+    const paged: string[] = [];
     let cursor: string | null = null;
     for (let done = false; !done;) {
-      const result: Awaited<ReturnType<typeof page>> = await page({ cursor });
+      const result: Awaited<ReturnType<typeof page>> = await page(cursor);
       expect(result.pageStatus).not.toBe("SplitRequired");
       expect(result.page.length).toBeLessThanOrEqual(MAX_PAGE_SIZE);
-      result.page.forEach((c) => paged.add(c.id));
+      paged.push(...result.page.map((c) => c.id));
       cursor = result.continueCursor;
       done = result.isDone;
     }
-    expect(paged.size).toBe(total);
+    expect(new Set(paged).size).toBe(7 + extra);
 
-    // The whole feed in one call, with the caller's own limit ignored.
-    const whole = await page({ cursor: null, endCursor: cursor!, maximumRowsRead: 100_000 });
-    expect(whole.page).toHaveLength(MAX_ROWS_READ);
-    expect(whole.pageStatus).toBe("SplitRequired");
+    // The whole feed as one range: nothing is loaded, the client is told to split it.
+    const whole = await page(null, cursor!);
+    expect(whole).toMatchObject({ page: [], pageStatus: "SplitRequired" });
 
-    // usePaginatedQuery then loads the same range as two halves: nothing lost, nothing twice.
-    const halves = [
-      await page({ cursor: null, endCursor: whole.splitCursor! }),
-      await page({ cursor: whole.splitCursor!, endCursor: whole.continueCursor }),
-    ];
-    expect(halves.map((h) => h.pageStatus)).not.toContain("SplitRequired");
-    expect(halves.flatMap((h) => h.page.map((c) => c.id))).toEqual(whole.page.map((c) => c.id));
+    // Splitting the way usePaginatedQuery does gives the same feed: nothing lost, nothing twice.
+    const range = async (from: string | null, to: string): Promise<string[]> => {
+      const result = await page(from, to);
+      expect(result.page.length).toBeLessThanOrEqual(MAX_RANGE_SIZE);
+      if (result.pageStatus !== "SplitRequired") return result.page.map((c) => c.id);
+      const middle = result.splitCursor!;
+      return [...(await range(from, middle)), ...(await range(middle, result.continueCursor))];
+    };
+    expect(await range(null, cursor!)).toEqual(paged);
   });
 });
 
