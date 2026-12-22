@@ -30,3 +30,12 @@ export async function hitRateLimit(
   await ctx.db.patch(row._id, { count: row.count + 1 });
   return { ok: true, retryAfterMs: 0 };
 }
+
+/** Gives back one hit counted by `hitRateLimit` for something that did not happen. */
+export async function releaseRateLimit(ctx: MutationCtx, key: string): Promise<void> {
+  const row = await ctx.db
+    .query("rateLimits")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .unique();
+  if (row && row.count > 0) await ctx.db.patch(row._id, { count: row.count - 1 });
+}

@@ -24,7 +24,7 @@ Product questions that are still open live in `BOARD_QUESTIONS.md` (French). Eac
 | **DB-4** | **Lump-sum payout** at release | One payout per cause (DT-4) |
 | **DB-5** | **Every cause has a deadline**, including causes with a monetary goal. Funds are released at the goal or the deadline, whichever comes first | `causes.deadline` is required for every cause |
 | **DB-6** | **The moderator curates the "Coup de cœur de la semaine"** | `moderation.setFeatured`. Only one cause is featured at a time |
-| **DB-7** | **SMS is required** for: (a) the 2FA code of structures, hospitals and moderators; (b) **verifying a donor's phone number at signup**; (c) donor password recovery; (d) blood alerts; (e) important notifications. The provider, budget and sender ID are still open | SMS becomes a **launch dependency**: donor signup can't work without it. Development uses a `console` SMS provider that logs the codes (DT-2) |
+| **DB-7** | **SMS is required** for: (a) the 2FA code of structures, hospitals and moderators; (b) **verifying a donor's phone number at signup**; (c) donor password recovery; (d) blood alerts; (e) important notifications. The board left the provider to us: Orange (DT-29). The budget is still open | SMS becomes a **launch dependency**: donor signup can't work without it. Development uses a `console` SMS provider that logs the codes (DT-2) |
 | **DB-8** | **Sessions last at most 1 week** | Convex Auth session total duration = 7 days, for every role (DT-27) |
 | **DB-9** | **Donor activity is logged** (signup, logins, donations, profile changes, refund requests) so each donor is a verified, traceable person | Covered by the activity/audit log (DT-18) |
 | **DB-10** | **Hospitals send blood alerts themselves** (board Q2 → option A) | `bloodAlerts.create` is available to verified hospitals. Moderators can close or disable any alert. Rate limit: 20 per hour per hospital |
@@ -70,9 +70,15 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 - Codes are 6 digits, expire after 10 minutes, and allow 5 attempts. They are stored only as an HMAC keyed with `OTP_HASH_SECRET` (set in Convex; required in production), so a leaked table can't be reversed by trying every code.
 - Sending, per number and purpose: at most 3 codes per 10 minutes and 10 per 24 hours, with 60 s between two. The 24-hour cap bounds guessing: about 50 tries a day against one number instead of about 2,000. *(Rev. 3)*
 - Codes sent to people who are not signed in (every purpose except `login_2fa`) also count toward `SMS_DAILY_CAP` across all numbers, a guard against SMS cost abuse. Once it is reached, those codes are refused until the window ends; `login_2fa` keeps working. *(Rev. 3)*
-- Sending never reveals whether an account exists: a `donor_signup` request for a registered number sends that number an "account exists" SMS instead of a code, and a `password_reset` request for an unknown number sends nothing. Registration answers "already used" only after a valid code. *(Rev. 3)*
+- Sending never reveals whether an account exists: a `donor_signup` request for a registered number sends that number an "account exists" SMS instead of a code, and a `password_reset` request for an unknown number sends nothing. A `password_reset` request is answered before the number is looked up: a scheduled job (`otp.deliverReset`) then creates the code and sends it, so neither the answer, its timing nor the limits differ. For the same reason a reset refused by `SMS_DAILY_CAP` is only logged. Registration answers "already used" only after a valid code. *(Rev. 3)*
 - Signup codes are checked first and marked used in the same transaction that creates the account, so a failed creation leaves the code usable.
-- `SMS_PROVIDER=console|<provider>`: `console` logs codes in development and preview; production refuses `console`.
+- `SMS_PROVIDER=console|orange` (DT-29): `console` logs codes in development and preview; production refuses `console`, and any other value is refused everywhere.
+- **When the provider fails** *(Dec 2026)*:
+  - The SMS certainly did not go out: the person gets the French "SMS momentanément indisponible" message. The code is void (`otpCodes.sendFailedAt`) and the one sent before it still works. The 60 s wait is skipped and neither the 24-hour limit nor `SMS_DAILY_CAP` is used up; the limit of 3 per 10 minutes still applies.
+  - It may have gone out (timeout, network failure, 504): the code stays valid, the code step opens as usual and the usual wait applies.
+  - `password_reset`: a failure is only logged, and the request keeps counting toward every per-number limit, because only registered numbers can meet one.
+  - Organisation signup with two numbers: trying again only sends the code that is missing.
+  - Known limit: a `login_2fa` page reloaded while the first send is still in progress says "code sent"; if that send then fails, asking for a new code works at once.
 - Organisations reset their password through an **email link** (Resend), because they have a professional email.
 
 **DT-15 — Password reset.**
@@ -312,7 +318,12 @@ Flags are advisory; the moderator decides.
 - Production secrets live only in the Vercel and Convex environments.
 - The full checklist for SUNUSOCIAL is in `BOARD_QUESTIONS.md` part E.
 
-**DT-29 — Before an SMS provider is chosen.** In development and preview, `SMS_PROVIDER=console`. Production cannot launch without a real provider (DB-7).
+**DT-29 — SMS provider: Orange SMS API Senegal.** *(Dec 2026; the board left the choice to us.)* `SMS_PROVIDER=orange` in production, `console` in development and preview. Production cannot launch without a real provider (DB-7).
+- **Adapter** (`lib/sms/orange.ts`): the OAuth token is cached until 60 s before it expires, and refetched once on a 401 with code 42. 429 and 503 are retried (twice, after 1 s and 3 s); a 504 only on the token request. A send that got a 504, a timeout (10 s) or a network failure is never repeated, since the SMS may have gone out and each copy is billed. 400, 401 and 403 are never retried. Errors and logs never hold credentials, the text or the full number.
+- **Rate:** Orange allows 5 SMS per second. Notification SMS wait in the `smsQueue` table and a single worker (`notify.drainSms`) sends them one at a time, at most 4 per second. Sign-in codes are not queued; they use the room left, and a 429 is retried.
+- **Queue order:** notifications first, then blood alerts by level (vitale, urgente, normale). Calls still waiting when their alert closes or expires are dropped. A message is removed just before it is sent, so a crash loses it rather than sending it twice. If the credentials are refused the queue is kept and retried every 5 minutes; a notification over 1 hour late is dropped (it is in the app).
+- **Length:** every SMS fits in one message of 160 GSM-7 characters (`lib/sms/text.ts`). Characters outside GSM-7 are replaced when sending (ê → e, « » → "). Only cause titles and organisation names are shortened, with "..."; a long list of communes becomes "X et N autres"; a hospital's thank-you message that does not fit is replaced by a link to read it in the app. The adapter refuses a longer text rather than cutting it.
+- **Not confirmed until a real send:** the request format for Senegal, accents, billing per message, and the answer when the bundle is empty (probably 403).
 
 ---
 
@@ -321,7 +332,9 @@ Flags are advisory; the moderator decides.
 | Name | Value | Notes |
 |---|---|---|
 | `PAYMENT_PROVIDER` | `naboopay` (prod), `mock` (dev/preview) | |
-| `SMS_PROVIDER` | `console` (dev/preview) → real provider | Waiting on the board: provider, budget, sender ID |
+| `SMS_PROVIDER` | `orange` (prod), `console` (dev/preview) | DT-29 |
+| `ORANGE_SMS_CLIENT_ID`, `ORANGE_SMS_CLIENT_SECRET` | *(secrets)* | From the Orange developer portal; required with `orange` |
+| `ORANGE_SMS_SENDER_NAME` | *(unset)* | `SUNUSOCIAL` once Orange has approved it; an unapproved name is refused with a 400 |
 | `SMS_DAILY_CAP` | `1000` | Interim: codes per 24 h to signed-out people (DT-2), until the board sets the SMS budget |
 | `MAX_CAUSE_DURATION_DAYS` | `30` | Decided (DB-11) |
 | `MAX_EXTENSION_DAYS` | `30` | Technical cap per extension request |
@@ -343,6 +356,6 @@ Placeholders until the board answers `PARCOURS.md` G13, G14 and G16; each is tag
 | G16 | Donors whose group is `unknown` receive only alerts marked "Tous groupes" (`anyType`), which reach every opted-in donor in the targeted communes. When confirming such a donor, the hospital enters the group found on site. |
 | BLOOD-A | An alert expires from its level: vitale 24 h, urgente 72 h, normale 14 days. It stops taking responses at that deadline; the hourly cron marks it closed once the last slot (which may start up to the deadline) is over. |
 | BLOOD-B | When an alert closes, donors who answered, did not give and whose slot has not ended are told they need not come (in-app, plus SMS if `smsOptIn`). |
-| BLOOD-C | Fan-out in pages of 200 profiles; SMS only to `smsOptIn` donors; no daily cap on alert SMS (`SMS_DAILY_CAP` covers sign-in codes only). Visit slots are fixed 2-hour windows (08–18 h) today and tomorrow; the SMS reminder goes 2 h before. |
+| BLOOD-C | Fan-out in pages of 200 profiles; SMS only to `smsOptIn` donors, at 4 per second in all, stopping when the alert ends (DT-29); no daily cap on alert SMS (`SMS_DAILY_CAP` covers sign-in codes only). Visit slots are fixed 2-hour windows (08–18 h) today and tomorrow; the SMS reminder goes 2 h before. |
 
 *Removed since rev. 1:* `OTP_CHANNEL` (codes always go by SMS), `SMS_ENABLED`, `BLOOD_ALERTS_HOSPITAL_SELF_SERVE` (decided: hospitals), `ENFORCE_PROOF_DEADLINE_ON_RELEASE` (decided: always), `REFUND_FEE_POLICY` (decided: net).

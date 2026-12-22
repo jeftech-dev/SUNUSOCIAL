@@ -49,10 +49,10 @@ Rules for the handover:
 ## 3. Code work (branch `feat/donor-pays-fees`)
 
 1. Commission 2 %: set `PLATFORM_FEE_RATE`, make the donation panel show both fee lines (NabooPay 3 %, SUNUSOCIAL 2 %), check the client-side config reads the rate, update `DECISIONS.md`, `PARCOURS.md` and the tests that assume `platformFee = 0`. `grossFromNet` already handles a platform rate (100 received → 105 sent at 5 %).
-2. **Orange SMS provider** in `lib/sms/` (only `console` exists today):
+2. **Orange SMS provider** in `lib/sms/` (written, with mocked tests; behaviour in `DECISIONS.md` DT-29. Still to do: one real send, gate 3):
    - Token: `POST https://api.orange.com/oauth/v3/token`, `Authorization: Basic …`, body `grant_type=client_credentials`; the token lasts 3 600 s, cache it with a margin and refetch on a 401 code 42.
    - Send: `POST https://api.orange.com/smsmessaging/v1/outbound/tel%3A%2B2210000/requests` with `Authorization: Bearer …` and body `{"outboundSMSMessageRequest":{"address":"tel:+221…","senderAddress":"tel:+2210000","senderName":"…","outboundSMSTextMessage":{"message":"…"}}}`; success is 201 with a `Location` header. `senderName` is optional until the sender name is approved.
-   - Limits: 5 SMS per second, 160 characters per the Swagger. Errors: 400 invalid input or unapproved sender name, 401 token, 403 policy (probably also an empty bundle, unconfirmed), 429/503/504 retry with backoff. Never retry a 400 or 401 blindly.
+   - Limits: 5 SMS per second, 160 characters per the Swagger. Errors: 400 invalid input or unapproved sender name, 401 token, 403 policy (probably also an empty bundle, unconfirmed), 429/503 retry with backoff (504 on the token request only: a send answered 504 may have gone out). Never retry a 400 or 401 blindly.
    - Optional: delivery receipts through a callback URL; balance via `GET https://api.orange.com/sms/admin/v1/contracts`.
    - These facts come from Orange's Africa and Middle East guide, not a Senegal-specific page, so confirm with a real send.
    - Remove the production refusal of non-console providers in `lib/config.ts` only for the implemented provider.
@@ -67,7 +67,7 @@ Rules for the handover:
 
 - **Orange Money payouts are unverified.** In the test deployment an Orange release payout stayed `pending_review` (the cause was never determined: Orange-side, or the same number as the donor). Wave payouts worked. Before launch, run an Orange Money payout to a number different from the donor's.
 - **No retry action for a failed payout.** Only NabooPay support can unstick one today. Recommended: a small moderator action to re-check or retry, respecting the rule that a payout is never resent after a timeout or a 5xx (reconcile first).
-- Bundle exhaustion: blood-alert fan-out uses the most SMS. Add a balance check or an alert before the bundle runs out.
+- Bundle exhaustion: blood-alert fan-out uses the most SMS. There is no automatic check: the balance API's answer format is not confirmed. Until it is, watch the balance in the Orange portal, and look for `Orange SMS send answered 403` in the Convex logs.
 - `/connexion` does not redirect signed-in users (minor).
 
 ## 5. Launch day
@@ -85,8 +85,8 @@ Rules for the handover:
 |---|---|
 | `APP_ENV` | `production` (needs a real SMS provider and Resend, or the app refuses to start) |
 | `PAYMENT_PROVIDER` | `naboopay` |
-| `SMS_PROVIDER` | `orange` (new value, implemented in section 3) |
-| `ORANGE_SMS_CLIENT_ID`, `ORANGE_SMS_CLIENT_SECRET`, `ORANGE_SMS_SENDER_NAME` | from the Orange developer portal (names to be confirmed when the provider is written) |
+| `SMS_PROVIDER` | `orange` |
+| `ORANGE_SMS_CLIENT_ID`, `ORANGE_SMS_CLIENT_SECRET`, `ORANGE_SMS_SENDER_NAME` | from the Orange developer portal. Leave the sender name unset until Orange has approved it |
 | `RESEND_API_KEY`, `EMAIL_FROM` | from Resend, with the verified domain |
 | `NABOOPAY_CHECKOUT_KEY`, `NABOOPAY_PAYOUT_KEY`, `NABOOPAY_WEBHOOK_SECRET` | live account |
 | `PLATFORM_FEE_RATE` | `0.02` (Convex and the Vercel build) |

@@ -27,7 +27,7 @@ describe("loadConfig", () => {
     const config = loadConfig({
       APP_ENV: "preview",
       PAYMENT_PROVIDER: "naboopay",
-      SMS_PROVIDER: "someprovider",
+      SMS_PROVIDER: "orange",
       SMS_DAILY_CAP: "250",
       MIN_DONATION: "1000",
       PLATFORM_FEE_RATE: "0.02",
@@ -36,7 +36,7 @@ describe("loadConfig", () => {
     expect(config).toMatchObject({
       appEnv: "preview",
       paymentProvider: "naboopay",
-      smsProvider: "someprovider",
+      smsProvider: "orange",
       smsDailyCap: 250,
       minDonation: 1000,
       platformFeeRate: 0.02,
@@ -52,6 +52,7 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ PLATFORM_FEE_RATE: "1" })).toThrow(ConfigError);
     expect(() => loadConfig({ PAYMENT_PROVIDER: "sycapay" })).toThrow(ConfigError);
     expect(() => loadConfig({ APP_ENV: "staging" })).toThrow(ConfigError);
+    expect(() => loadConfig({ SMS_PROVIDER: "twilio" })).toThrow(ConfigError);
     expect(() => loadConfig({ REQUIRE_PHASE2_BEFORE_PAYOUT: "yes" })).toThrow(ConfigError);
   });
 });
@@ -62,7 +63,7 @@ describe("assertProvidersAllowed", () => {
   });
 
   it("refuses the mock payment provider in production", () => {
-    const config = loadConfig({ APP_ENV: "production", SMS_PROVIDER: "real" });
+    const config = loadConfig({ APP_ENV: "production", SMS_PROVIDER: "orange" });
     expect(() => assertProvidersAllowed(config)).toThrow(/PAYMENT_PROVIDER=mock/);
   });
 
@@ -75,7 +76,7 @@ describe("assertProvidersAllowed", () => {
     const config = loadConfig({
       APP_ENV: "production",
       PAYMENT_PROVIDER: "naboopay",
-      SMS_PROVIDER: "real",
+      SMS_PROVIDER: "orange",
     });
     expect(() => assertProvidersAllowed(config)).not.toThrow();
   });

@@ -33,7 +33,7 @@ import { adjustBloodReach, reachOf } from "./lib/bloodReach";
 import { appError } from "./lib/errors";
 import { requireRole } from "./lib/guards";
 import { hitRateLimit } from "./lib/rateLimit";
-import { notifyUser } from "./notify";
+import { notifyUser, scheduleSms, SMS_PRIORITY, type SmsMessage } from "./notify";
 import { bloodAlertLevelV, bloodTypeV } from "./validators";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -355,7 +355,7 @@ export const fanOutAlert = internalMutation({
 
     const level = fr.bloodAlertLevels[alert.level];
     const groups = groupsLabel(alert);
-    const sms: Array<{ to: string; text: string }> = [];
+    const sms: SmsMessage[] = [];
     let notified = 0;
     for (const profile of result.page) {
       const donor = await ctx.db.get(profile.userId);
@@ -373,13 +373,11 @@ export const fanOutAlert = internalMutation({
       if (alert.channels.sms && profile.smsOptIn && donor.phone) {
         sms.push({
           to: donor.phone,
-          text: fr.sms.bloodAlert(hospitalName, groups, level, alert.targetCommunes.join(", ")),
+          text: fr.sms.bloodAlert(hospitalName, groups, level, alert.targetCommunes),
         });
       }
     }
-    if (sms.length > 0) {
-      await ctx.scheduler.runAfter(0, internal.notify.sendSmsBatch, { messages: sms });
-    }
+    await scheduleSms(ctx, sms, { priority: SMS_PRIORITY[alert.level], alertId });
     await ctx.db.patch(alertId, { notifiedCount: (alert.notifiedCount ?? 0) + notified });
 
     if (!result.isDone) {
@@ -599,7 +597,7 @@ export const sendThanks = mutation({
         title: fr.notifications.bloodThanksTitle(structure.name),
         body: text,
         link: "/sang",
-        ...(profile?.smsOptIn ? { sms: text } : {}),
+        ...(profile?.smsOptIn ? { sms: fr.sms.bloodThanks(structure.name, text) } : {}),
       });
     }
     await logAudit(ctx, {

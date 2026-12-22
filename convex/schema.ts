@@ -84,6 +84,8 @@ export default defineSchema({
     attempts: v.number(),
     expiresAt: v.number(),
     usedAt: v.optional(v.number()),
+    /** The SMS did not go out: this code cannot be used, and the previous one still can. */
+    sendFailedAt: v.optional(v.number()),
   })
     .index("by_phone_purpose", ["phone", "purpose"])
     .index("by_session", ["sessionId"]),
@@ -393,6 +395,22 @@ export default defineSchema({
     windowStart: v.number(),
     count: v.number(),
   }).index("by_key", ["key"]),
+
+  /** Notification SMS waiting to be sent (DT-29); a row is deleted just before its send. */
+  smsQueue: defineTable({
+    to: v.string(),
+    text: v.string(),
+    /** Lowest first: `SMS_PRIORITY` in convex/notify.ts. */
+    priority: v.number(),
+    /** Blood-alert call: dropped once the alert no longer takes answers. */
+    alertId: v.optional(v.id("bloodAlerts")),
+    queuedAt: v.number(),
+  })
+    .index("by_priority", ["priority"])
+    .index("by_alert", ["alertId"]),
+
+  /** At most one row: the job now sending `smsQueue`. */
+  smsWorker: defineTable({ jobId: v.id("_scheduled_functions") }),
 
   // -------------------------------------------------------------------------
   // Blood module

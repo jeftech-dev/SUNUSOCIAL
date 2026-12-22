@@ -2,6 +2,7 @@
 // Copy is ported from prototype/*.dc.html. Label maps are typed `Record<Enum, string>`, so a new
 // enum value without its French label fails to compile.
 
+import { fitsInSms, fitSms } from "./sms/text";
 import type {
   BloodAlertLevel,
   BloodType,
@@ -980,33 +981,89 @@ export const fr = {
       `Le total des dépenses (${spend}) s'écarte de plus de 5\u00a0% du montant reçu (${net}).`,
   },
 
+  // One SMS each, at most 160 characters (lib/sms/text.ts): names and titles are shortened to fit.
   sms: {
-    bloodAlert: (hospital: string, groups: string, level: string, communes: string) =>
-      `SUNUSOCIAL\u00a0: ${hospital} recherche du sang ${groups} (${level}) à ${communes}. Confirmez votre venue sur sunusocial.sn/sang`,
+    bloodAlert: (hospital: string, groups: string, level: string, communes: string[]) => {
+      const render = (place: string) => (name: string) =>
+        `SUNUSOCIAL\u00a0: ${name} recherche du sang ${groups} (${level}) à ${place}. Répondez sur sunusocial.sn/sang`;
+      const all = render(communes.join(", "))(hospital);
+      if (communes.length < 2 || fitsInSms(all))
+        return fitSms(render(communes.join(", ")), hospital);
+      return fitSms(render(`${communes[0]} et ${communes.length - 1} autres`), hospital);
+    },
     bloodReminder: (hospital: string, slot: string) =>
-      `SUNUSOCIAL\u00a0: rappel, vous êtes attendu ${slot} à ${hospital} pour donner votre sang. Merci\u00a0!`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: rappel, vous êtes attendu ${slot} à ${name} pour donner votre sang. Merci\u00a0!`,
+        hospital,
+      ),
     bloodClosed: (hospital: string) =>
-      `SUNUSOCIAL\u00a0: l'alerte de ${hospital} est terminée, vous n'avez plus besoin de venir. Merci pour votre élan\u00a0!`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: l'alerte de ${name} est terminée, vous n'avez plus besoin de venir. Merci pour votre élan\u00a0!`,
+        hospital,
+      ),
+    /** The hospital's own words when they fit, otherwise where to read them. */
+    bloodThanks: (hospital: string, message: string) =>
+      fitsInSms(message)
+        ? message
+        : fitSms(
+            (name) =>
+              `SUNUSOCIAL\u00a0: ${name} vous remercie pour votre don de sang. Lisez son message sur sunusocial.sn/sang`,
+            hospital,
+          ),
     code: (code: string) =>
       `SUNUSOCIAL\u00a0: votre code est ${code}. Il expire dans 10 minutes. Ne le communiquez à personne.`,
     accountExists:
       "SUNUSOCIAL\u00a0: un compte donateur existe déjà avec ce numéro. Connectez-vous, ou utilisez «\u00a0Mot de passe oublié\u00a0».",
     structureApproved: (structure: string) =>
-      `SUNUSOCIAL\u00a0: ${structure} est vérifiée. Vous pouvez publier vos causes depuis votre espace.`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: ${name} est vérifiée. Vous pouvez publier vos causes depuis votre espace.`,
+        structure,
+      ),
     fundsReleased: (title: string, amount: string, days: number) =>
-      `SUNUSOCIAL\u00a0: fonds versés pour «\u00a0${title}\u00a0»\u00a0: ${amount} sur votre compte de réception. Preuve de réception à publier sous ${days} jours.`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: fonds versés pour «\u00a0${name}\u00a0»\u00a0: ${amount} sur votre compte de réception. Preuve à publier sous ${days} jours.`,
+        title,
+      ),
     refundApproved: (title: string, amount: string) =>
-      `SUNUSOCIAL\u00a0: votre don à «\u00a0${title}\u00a0» est remboursé\u00a0: ${amount} vous sont envoyés.`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: votre don à «\u00a0${name}\u00a0» est remboursé\u00a0: ${amount} vous sont envoyés.`,
+        title,
+      ),
     causeDeletedRefund: (title: string, amount: string) =>
-      `SUNUSOCIAL\u00a0: la cause «\u00a0${title}\u00a0» a été supprimée. ${amount} vous sont remboursés.`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: la cause «\u00a0${name}\u00a0» a été supprimée. ${amount} vous sont remboursés.`,
+        title,
+      ),
     proofPublished: (title: string) =>
-      `SUNUSOCIAL\u00a0: la preuve de réception de «\u00a0${title}\u00a0» est publiée. Consultez-la sur sunusocial.sn/profil`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: la preuve de réception de «\u00a0${name}\u00a0» est publiée. Consultez-la sur sunusocial.sn/profil`,
+        title,
+      ),
     proofReminder: (title: string, date: string) =>
-      `SUNUSOCIAL\u00a0: la preuve de réception de «\u00a0${title}\u00a0» était attendue le ${date}. Publiez-la depuis votre espace pour lever la suspension de votre compte.`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: la preuve de «\u00a0${name}\u00a0» était attendue le ${date}. Publiez-la depuis votre espace pour lever la suspension.`,
+        title,
+      ),
     suspensionLifted: (structure: string) =>
-      `SUNUSOCIAL\u00a0: la suspension de ${structure} est levée. Vos causes sont de nouveau visibles.`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: la suspension de ${name} est levée. Vos causes sont de nouveau visibles.`,
+        structure,
+      ),
     lateRefund: (title: string, net: string) =>
-      `SUNUSOCIAL\u00a0: la cause «\u00a0${title}\u00a0» était déjà clôturée quand votre paiement est arrivé. ${net} vous seront remboursés sur ce numéro. Découvrez d'autres causes sur SUNUSOCIAL.`,
+      fitSms(
+        (name) =>
+          `SUNUSOCIAL\u00a0: «\u00a0${name}\u00a0» était clôturée à l'arrivée de votre paiement. ${net} remboursés sur ce numéro. Autres causes\u00a0: sunusocial.sn/causes`,
+        title,
+      ),
   },
 
   email: {

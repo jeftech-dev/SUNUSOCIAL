@@ -36,10 +36,12 @@ Il reste les questions ci-dessous (parties A à C), la liste de ce que SUNUSOCIA
 ## A. Questions prioritaires (bloquent le lancement)
 
 ### Q1 — Fournisseur SMS, budget et expéditeur
+**Fournisseur : décidé en décembre 2026.** Le conseil nous a laissé le choix : ce sera **Orange (API SMS Sénégal)**. Il reste à fixer le budget (b) et à faire approuver le nom d'expéditeur par Orange (c).
+
 Les SMS sont désormais **indispensables** : un donateur ne pourra pas s'inscrire sans recevoir son code de vérification.
 
 **À décider :**
-- **a.** Quel fournisseur ? Nous pouvons vous présenter 2 ou 3 devis (Orange, agrégateurs…).
+- **a.** ~~Quel fournisseur ?~~ Orange (API SMS Sénégal).
 - **b.** Quel budget mensuel maximum ? Pour vous aider, voici une **estimation du volume** pour un mois type au lancement. Les hypothèses sont à ajuster : 500 nouveaux donateurs, 25 structures et 5 hôpitaux actifs, 4 alertes de sang.
 
   | Usage | Calcul | SMS / mois |
@@ -52,8 +54,8 @@ Les SMS sont désormais **indispensables** : un donateur ne pourra pas s'inscrir
   | Notifications importantes (preuve publiée, remboursement, versement…) | | ≈ 1 000 |
   | **Total** | | **≈ 3 400 SMS / mois** |
 
-  Le budget est ce total multiplié par le **prix unitaire** indiqué dans le devis du fournisseur. Les alertes de sang sont le poste le plus variable : il dépend du nombre de donneurs inscrits.
-- **c.** Quel nom ou numéro d'expéditeur dédié (par ex. « SUNUSOCIAL ») ?
+  Le budget est ce total multiplié par le **prix unitaire** d'Orange. Les alertes de sang sont le poste le plus variable : il dépend du nombre de donneurs inscrits.
+- **c.** Le nom d'expéditeur : nous proposons « SUNUSOCIAL ». Orange doit l'approuver.
 
 **En attendant :** l'équipe de développement utilise un simulateur, qui n'envoie aucun vrai SMS.
 
@@ -179,7 +181,7 @@ Le compte doit être **au nom de SUNUSOCIAL** : JËFTECH ne peut pas le créer �
 7. **Cagnottes de plus de 2 000 000 FCFA :** chez NabooPay, tout versement au-delà de ce montant est **vérifié manuellement** avant d'être envoyé, ce qui peut retarder le paiement de la structure de quelques jours. Lors de la vérification KYB, **demandez à NabooPay** si ce plafond peut être relevé pour un compte vérifié, et quel est leur délai de vérification. De notre côté, la plateforme préviendra la structure quand un versement est en cours de vérification.
 
 ### E2 — SMS
-Une fois le fournisseur choisi (Q1) : ouvrir le compte au nom de SUNUSOCIAL, **faire enregistrer le nom d'expéditeur** (par ex. « SUNUSOCIAL »), et nous transmettre la clé d'API de façon sécurisée.
+Le fournisseur est Orange (Q1) : ouvrir le compte développeur Orange au nom de SUNUSOCIAL, **faire enregistrer le nom d'expéditeur** (par ex. « SUNUSOCIAL »), et nous transmettre la clé d'API de façon sécurisée.
 
 ### E3 — Nom de domaine
 Le **nom de domaine** (par ex. `sunusocial.sn`), acheté au nom de SUNUSOCIAL, avec un **accès à la configuration DNS** pour JËFTECH. Il sert au site (`sunusocial.sn`), à l'espace de modération (`moderation.sunusocial.sn`) et à l'envoi des e-mails.
@@ -199,7 +201,7 @@ Une **carte de paiement au nom de SUNUSOCIAL**, à enregistrer sur Vercel et Con
 
 | # | Question | Bloque | Priorité |
 |---|---|---|---|
-| Q1 | Fournisseur SMS, budget, expéditeur | Inscription des donateurs, connexions, alertes | 🔴 Haute |
+| Q1 | Budget SMS et nom d'expéditeur (fournisseur décidé : Orange) | Inscription des donateurs, connexions, alertes | 🔴 Haute |
 | Q2 | Modèle de revenus | Calcul des frais affiché | 🔴 Haute |
 | Q3 | Liste des 14 régions et communes | Inscriptions, alertes | 🔴 Haute |
 | Q4 | Validation du circuit de l'argent (compte NabooPay de SUNUSOCIAL) | — (validé le 31/10/2026) | ✅ Décidé |

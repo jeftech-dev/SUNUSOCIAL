@@ -81,7 +81,7 @@ sunusocial/
 │   ├── providers/naboopay.ts         # API v2: transactions, X-Signature verify (payouts, balance: Sprint 6)
 │   ├── providers/mock.ts             # signs/verifies with a dev secret; checkout = in-app simulator
 │   ├── providers/signature.ts        # HMAC-SHA256 hex + constant-time compare (Web Crypto)
-│   ├── sms/index.ts                  # SMS adapter selector (SMS_PROVIDER: console | provider)
+│   ├── sms/index.ts                  # SMS adapter selector (SMS_PROVIDER: console | orange); orange.ts, text.ts
 │   ├── geo.ts                        # region→commune lists — single source, shared with Convex (DT-22)
 │   ├── strings.fr.ts                 # centralized French UI copy
 │   └── authz.ts                      # client-side route-role helpers

@@ -10,12 +10,16 @@ import { PROVIDERS, type Provider } from "./types";
 export const APP_ENVS = ["development", "preview", "production"] as const;
 export type AppEnv = (typeof APP_ENVS)[number];
 
+/** Implemented in lib/sms. Any other SMS_PROVIDER value is refused. */
+export const SMS_PROVIDERS = ["console", "orange"] as const;
+export type SmsProviderName = (typeof SMS_PROVIDERS)[number];
+
 export interface Config {
   appEnv: AppEnv;
   /** `naboopay` in production, `mock` in development and preview (DB-1). */
   paymentProvider: Provider;
   /** `console` logs codes in development and preview; production needs a real provider (DT-29). */
-  smsProvider: string;
+  smsProvider: SmsProviderName;
   /**
    * Most SMS codes sent per 24 h to people who are not signed in (signup, payout number, reset).
    * Interim cost guard until the board sets the SMS budget (BOARD_QUESTIONS.md Q1).
@@ -114,7 +118,7 @@ export function loadConfig(env: Env): Config {
   return {
     appEnv: oneOf(env, "APP_ENV", APP_ENVS, DEFAULTS.appEnv),
     paymentProvider: oneOf(env, "PAYMENT_PROVIDER", PROVIDERS, DEFAULTS.paymentProvider),
-    smsProvider: raw(env, "SMS_PROVIDER") ?? DEFAULTS.smsProvider,
+    smsProvider: oneOf(env, "SMS_PROVIDER", SMS_PROVIDERS, DEFAULTS.smsProvider),
     smsDailyCap: positiveInt(env, "SMS_DAILY_CAP", DEFAULTS.smsDailyCap),
     minDonation: positiveInt(env, "MIN_DONATION", DEFAULTS.minDonation),
     platformFeeRate: rate(env, "PLATFORM_FEE_RATE", DEFAULTS.platformFeeRate),

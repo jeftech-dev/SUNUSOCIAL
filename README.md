@@ -35,7 +35,7 @@ SUNUSOCIAL is run as a non-profit service. Its founder does not take income from
 | Payments | **NabooPay** API v2 — Orange Money + Wave; funds held in SUNUSOCIAL's merchant account and paid out per cause; refunds as payouts of the net amount. A `mock` adapter is used in dev/tests |
 | File storage | Convex file storage (récépissés, proof media) |
 | Email | Resend (organization password resets, org/moderation notifications) |
-| SMS | Required (codes, blood alerts, notifications); provider pending — `docs/BOARD_QUESTIONS.md` Q1. Dev uses a console provider |
+| SMS | Required (codes, blood alerts, notifications); Orange SMS API Senegal in production (`docs/DECISIONS.md` DT-29). Dev uses a console provider |
 | Styling | Tailwind CSS + shadcn/ui, themed with the SUNUSOCIAL charte graphique (Montserrat headings, Inter body) |
 | Testing | Vitest + `convex-test` (backend), Playwright (e2e) |
 | Language | French throughout (UI copy); documentation in English |
@@ -49,7 +49,7 @@ SUNUSOCIAL is run as a non-profit service. Its founder does not take income from
 - A **Vercel** account for deployment (Pro for production)
 - **NabooPay** sandbox credentials (or run with `PAYMENT_PROVIDER=mock`)
 - A **Resend** API key (email)
-- An SMS provider account — _provider pending; local work uses `SMS_PROVIDER=console` (codes printed in the Convex logs)_
+- An Orange developer account (SMS API Senegal) — _production only; local work uses `SMS_PROVIDER=console` (codes printed in the Convex logs)_
 - WhatsApp Business number for the contact link
 
 ### Installation
@@ -144,9 +144,9 @@ sunusocial/
 | `NABOOPAY_WEBHOOK_SECRET` | Secret to verify NabooPay webhook signatures | If provider = naboopay |
 | `RESEND_API_KEY` | Resend API key | Yes |
 | `EMAIL_FROM` | Sender address on SUNUSOCIAL's domain | Yes |
-| `SMS_PROVIDER` | `console` (dev/preview — refused in production) or the chosen provider | Yes |
-| `SMS_PROVIDER_API_KEY` | SMS gateway key | In production |
-| `SMS_SENDER_ID` | Dedicated SMS sender number/ID | In production |
+| `SMS_PROVIDER` | `console` (dev/preview — refused in production) or `orange` | Yes |
+| `ORANGE_SMS_CLIENT_ID`, `ORANGE_SMS_CLIENT_SECRET` | Orange developer portal, "MyApps" | With `SMS_PROVIDER=orange` |
+| `ORANGE_SMS_SENDER_NAME` | Sender name; leave unset until Orange has approved it | No |
 | `NEXT_PUBLIC_WHATSAPP_NUMBER` | E.164 number behind the "Nous contacter sur WhatsApp" links; the buttons are hidden while it is empty (waiting on the board) | Yes |
 | `NEXT_PUBLIC_APP_URL` | Public base URL of the donor/structure app | Yes |
 | `NEXT_PUBLIC_MODERATION_URL` | Public base URL of the moderation subdomain | Yes |

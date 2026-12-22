@@ -341,10 +341,14 @@ describe("provider selection", () => {
 
   it("refuses the mock in production", () => {
     expect(() =>
-      getPaymentProvider({ APP_ENV: "production", PAYMENT_PROVIDER: "mock", SMS_PROVIDER: "x" }),
+      getPaymentProvider({
+        APP_ENV: "production",
+        PAYMENT_PROVIDER: "mock",
+        SMS_PROVIDER: "orange",
+      }),
     ).toThrow("PAYMENT_PROVIDER=mock");
     expect(
-      getMockProvider({ APP_ENV: "production", PAYMENT_PROVIDER: "mock", SMS_PROVIDER: "x" }),
+      getMockProvider({ APP_ENV: "production", PAYMENT_PROVIDER: "mock", SMS_PROVIDER: "orange" }),
     ).toBeNull();
   });
 

@@ -48,4 +48,7 @@ crons.daily("ledger check", { hourUTC: 4, minuteUTC: 0 }, internal.payouts.daily
 // Close blood alerts past their deadline (BLOOD-A).
 crons.hourly("close expired blood alerts", { minuteUTC: 40 }, internal.blood.closeExpired, {});
 
+// Restart the notification SMS worker if it stopped with messages waiting (convex/notify.ts, DT-29).
+crons.interval("resume SMS queue", { minutes: 5 }, internal.notify.resumeSms, {});
+
 export default crons;

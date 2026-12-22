@@ -20,7 +20,7 @@ SMS one-time codes (DT-2): 6 digits, stored as a keyed hash (`OTP_HASH_SECRET`),
 ```json
 { "channel": "sms", "to": "+221 77 ••• 45 67", "expiresAt": 1761750000000 }
 ```
-**Errors:** `VALIDATION` (not a Senegalese mobile number), `RATE_LIMITED` (per-number limits, or "L'envoi de SMS est momentanément indisponible." once `SMS_DAILY_CAP` is reached), `UNAUTHENTICATED` / `FORBIDDEN` (`login_2fa`).
+**Errors:** `VALIDATION` (not a Senegalese mobile number), `RATE_LIMITED` (per-number limits, or "L'envoi de SMS est momentanément indisponible." once `SMS_DAILY_CAP` is reached or when the SMS certainly did not go out; never for `password_reset`, see DT-2), `UNAUTHENTICATED` / `FORBIDDEN` (`login_2fa`).
 
 The answer never reveals whether an account exists: `donor_signup` on a registered number sends that number an "account exists" SMS instead of a code, and `password_reset` on an unknown number sends nothing. `login_2fa` asked again within 60 s by the same session (a page reload) keeps the code already sent and answers success.
 
@@ -504,7 +504,7 @@ Returns `{ stock: { entries: [{ bloodType, units }], updatedAt }, alerts: [...] 
 
 ### mutation `blood.closeAlert` / `blood.sendThanks` / `blood.updateStock` (hospital)
 - `closeAlert { alertId }` → `{ ok }`; donors who answered, did not give and whose slot has not ended are told they need not come. Audited `blood.alert.close`.
-- `sendThanks { alertId, message }` (10–300 characters) → `{ ok, thanked }`. Allowed once, after the alert is closed, past its deadline or at its goal, with at least one confirmed donation; only confirmed donors get it (in-app + SMS). Audited `blood.thanks`.
+- `sendThanks { alertId, message }` (10–300 characters) → `{ ok, thanked }`. Allowed once, after the alert is closed, past its deadline or at its goal, with at least one confirmed donation; only confirmed donors get it (in-app, and by SMS: the message itself when it fits in 160 characters, otherwise a link to it). Audited `blood.thanks`.
 - `updateStock { entries: [{ bloodType, units }] }` (integers 0–9999, the eight real groups) → `{ ok }`. Audited `blood.stock.update`.
 
 An alert stops taking responses at its deadline; the hourly `closeExpired` job marks it closed only once the last slot (which may start up to the deadline) is over, so nobody on their way is told not to come. `respond`, `cancelResponse` and `confirmDonation` are audited (`blood.respond`, `blood.cancel`, `blood.donation.confirm`).
