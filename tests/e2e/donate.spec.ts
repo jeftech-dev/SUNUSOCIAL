@@ -17,8 +17,16 @@ const password = process.env.E2E_DONOR_PASSWORD;
 const causeId = process.env.E2E_CAUSE_ID;
 
 test.describe("public pages (no account needed)", () => {
-  test("a signed-out visitor is sent to the login page", async ({ page }) => {
+  test("a visitor browses the causes and the blood page without an account", async ({ page }) => {
     await page.goto("/causes");
+    await expect(page.getByRole("heading", { name: fr.feed.visitorTitle })).toBeVisible();
+    await expect(page.getByRole("link", { name: fr.nav.login })).toBeVisible();
+    await page.goto("/don-de-sang");
+    await expect(page.getByRole("link", { name: fr.bloodInfo.cta })).toBeVisible();
+  });
+
+  test("a visitor is sent to the login page from the blood alerts", async ({ page }) => {
+    await page.goto("/sang");
     await expect(page).toHaveURL(/\/connexion/);
     await expect(page.getByRole("button", { name: fr.auth.login.submit })).toBeVisible();
   });
@@ -29,7 +37,14 @@ test.describe("public pages (no account needed)", () => {
   });
 
   test("no page scrolls sideways", async ({ page }) => {
-    for (const path of ["/", "/connexion", "/inscription", "/mot-de-passe"]) {
+    for (const path of [
+      "/",
+      "/causes",
+      "/don-de-sang",
+      "/connexion",
+      "/inscription",
+      "/mot-de-passe",
+    ]) {
       await page.goto(path);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

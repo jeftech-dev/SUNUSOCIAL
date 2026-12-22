@@ -16,9 +16,11 @@ sunusocial/
 │   │   ├── connexion/page.tsx        # 02 login (donor phone / org email) + one-time code step
 │   │   ├── mot-de-passe/page.tsx     # password reset (SMS code for donors / email link for orgs)
 │   │   └── inscription/page.tsx      # 02 signup (donor / structure / hospital)
-│   ├── (donor)/                      # donor-session route group
+│   ├── (public)/                     # no session needed (DB-19); PublicShell adapts to the role
 │   │   ├── causes/page.tsx           # 03 feed (categories, filters, featured)
-│   │   ├── causes/[id]/page.tsx      # 04 cause detail (+ 05 donation modal)
+│   │   ├── causes/[id]/page.tsx      # 04 cause detail (+ 05 donation modal, donors only)
+│   │   └── don-de-sang/page.tsx      # blood programme explained, static ("Devenir donneur")
+│   ├── (donor)/                      # donor-session route group
 │   │   ├── profil/page.tsx           # 06 donor dashboard (+ 06b proof dossier)
 │   │   ├── dons/[donationId]/page.tsx # 05b NabooPay success_url: live donation status (DT-3)
 │   │   ├── paiement/simulation/[donationId]/page.tsx # mock provider's checkout page (dev/preview only)
@@ -84,7 +86,7 @@ sunusocial/
 │   ├── sms/index.ts                  # SMS adapter selector (SMS_PROVIDER: console | orange); orange.ts, text.ts
 │   ├── geo.ts                        # region→commune lists — single source, shared with Convex (DT-22)
 │   ├── strings.fr.ts                 # centralized French UI copy
-│   └── authz.ts                      # client-side route-role helpers
+│   └── authz.ts                      # protected paths, login return paths, role homes
 ├── hooks/
 │   ├── useCauses.ts                  # feed + filters (live)
 │   ├── useDonation.ts                # modal state + checkout
@@ -287,7 +289,7 @@ export function useDonation(cause: CauseDetailView): {
 
 ```text
 Donate (core loop)
-  components/cause/CauseCard "Voir plus"  → app/(donor)/causes/[id]/page.tsx
+  components/cause/CauseCard "Voir plus"  → app/(public)/causes/[id]/page.tsx
   page uses useCauses + causes.get (live)
   "Faire un don"                          → opens DonationModal
   DonationModal uses useDonation
@@ -377,7 +379,7 @@ Blood alert
 ## 6. Component Interaction Map
 
 ```text
-app/(donor)/causes/[id]/page.tsx
+app/(public)/causes/[id]/page.tsx
   └─ useCauses / causes.get (live)
   ├─ <VerifiedBadge/>
   ├─ <ProgressBar/>                 (reads cause.raised/goal)

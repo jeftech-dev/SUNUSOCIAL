@@ -26,7 +26,7 @@ _Goal: first meaningful action = create an account and reach the causes feed._
 |------|-------------|----------------|-------------------|-------|
 | 1 | 01 Accueil public (`/`) | Reads value prop, "Comment ça marche", proof feed | Clicks "Je suis Donateur" | Proof feed visible without login |
 | 2 | 02 Authentification (`/inscription`) | Enters name, phone (+221), password; optionally opts into blood alerts (type + commune) | SMS code verified → account created, logged in | **Phone verified by SMS code**; blood opt-in off by default |
-| 3 | 03 Accueil donateur (`/causes`) | Sees greeting + verified causes | Browses | Must be logged in to view causes |
+| 3 | 03 Accueil donateur (`/causes`) | Sees greeting + verified causes | Browses | Also open to visitors, read-only (DB-19) |
 
 ### Phase 2 — Core Usage
 _Goal: main value action = make a transparent donation and see progress move._
@@ -147,7 +147,8 @@ _Goal: recurring arbitration keeps money fair._
 |------|-------|---------|-----------------|
 | Accueil public | `/` | Value prop, how it works, public proofs | Donor/Structure P1 |
 | Authentification | `/connexion`, `/inscription` | Signup/login (role-aware) | All P1 |
-| Accueil donateur | `/causes` | Causes feed, filters, featured | Donor P2 |
+| Accueil donateur | `/causes` | Causes feed, filters, featured (public) | Donor P2 |
+| Le don de sang | `/don-de-sang` | How the blood programme works, "Devenir donneur" (public) | Visitor |
 | Détail de la cause | `/causes/[id]` | Full cause + donation entry | Donor P2 |
 | Modal de don | (overlay on detail) | Amount, method, fee/net, success | Donor P2 |
 | Profil donateur | `/profil` | History, impact, proofs, refunds | Donor P3 |
@@ -166,7 +167,7 @@ _Goal: recurring arbitration keeps money fair._
 
 | Scenario | Trigger | Where user lands | How it's handled |
 |----------|---------|------------------|------------------|
-| Donor not logged in tries to view a cause | Direct link while logged out | Redirect to login | Must be logged in to view/donate |
+| Visitor without an account opens a cause | Direct link while logged out | The cause page, read-only | "Faire un don" goes to login/signup, then back to the cause (DB-19) |
 | Payment fails/cancelled at provider | Provider webhook `failed` or abandon | Back on cause detail | Donation stays `failed`/`pending`; no progress change |
 | Duplicate payment webhook | Provider retry | No-op | Idempotent on `providerTxnId` |
 | Cause refused | Moderator refuses | Structure dashboard | Refusal reason shown inline |

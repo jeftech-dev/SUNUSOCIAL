@@ -32,7 +32,7 @@
 | Fake structure collects donations | Medium | High | Document verification (documents + payout account) by a moderator before publishing; moderation of every cause; funds held until goal/deadline; proof-or-suspend rule |
 | Payout account swapped to divert funds, or mistyped | Medium | High | Payout number verified by SMS code at signup and on every change; changes go to `payoutPending` and block payouts until a moderator re-approves; audit-logged; MFA on structure logins |
 | Faked proof dossier | Medium | High | Auto-flags (perceptual-hash duplicates, EXIF date, reused invoice refs, spend vs. received — DT-13); moderator reviews full dossier; ≥ 5 items + invoices required; public visibility deters reuse |
-| Donor health data (blood type/commune) leaked | Low | High | Opt-in only, off by default; hospitals never see address; expose only first name + group on responses; access checks on `donorProfiles` |
+| Donor health data (blood type/commune) leaked | Low | High | Opt-in only, off by default; hospitals never see address; a hospital sees a donor only once they confirm a visit to its alert: first name, group, commune and slot; access checks on `donorProfiles` |
 | Account takeover (structure/hospital/moderator) | Medium | High | Email + 12-char password + **SMS one-time code** at each login; rate-limited login and code entry; hashed passwords; separate moderation subdomain; sessions ≤ 7 days |
 | SIM swap / stolen phone used for donor reset | Low | Medium | Reset by SMS code to the verified phone; rate-limited; audit-logged; donors hold no withdrawable balance; refunds only to the verified phone |
 | Payout sent twice or to the wrong wallet | Low | High | Single payout worker (NabooPay allows one at a time); never auto-resend after timeout/5xx — reconcile via `GET /payouts`; verified payout account only; balance check before sending; audit log |
@@ -43,7 +43,7 @@
 
 ## 2. Authentication & Authorization
 
-- **Donors:** phone + password. **The phone number is verified by SMS code at signup** (board decision) and donor activity is logged, so every donation is tied to a verified, traceable phone number. A donor must be logged in to view and donate.
+- **Donors:** phone + password. **The phone number is verified by SMS code at signup** (board decision) and donor activity is logged, so every donation is tied to a verified, traceable phone number. A donor must be logged in to donate; viewing causes is public (DB-19).
 - **Structures / Hospitals / Moderators:** professional email + password (**≥ 12 characters**) + **one-time code** on each login: 6 digits, hashed at rest, 10-min expiry, 5 attempts. Sent **by SMS** to the account's phone (DT-2); development uses a console provider that never sends.
 - **Moderator:** separate platform on its own subdomain (host-routed in middleware, host-scoped cookies), email + password + one-time code, **no role selector**, accounts created only via an internal CLI mutation (DT-20).
 - **Sessions:** Convex Auth (JWT + refresh tokens, keys `JWT_PRIVATE_KEY`/`JWKS` in Convex env). Role, MFA state and ownership are resolved server-side and never read from client input.
@@ -51,14 +51,14 @@
 - **Authorization rules:**
   - Donors: read approved causes + validated proofs; read/write only their own donations, refund requests, and blood profile.
   - Structures: read/write only their own causes and proofs; cannot delete a published cause without moderator approval.
-  - Hospitals: manage only their own alerts and stock; see responders' first name + group only — never addresses.
+  - Hospitals: manage only their own alerts and stock; see only the first name, group, commune and slot of the donors who confirmed a visit — never addresses or phone numbers.
   - Moderators: read all queues; every refusal/deletion/refund decision requires a reason; refund arbitration is final.
 - **Token expiry:** sessions expire after inactivity and have an absolute max lifetime. 7-day absolute lifetime for every role (board decision DB-8); logout or password change ends all sessions (DT-27).
 
 ## 3. Data Security
 
 - **Passwords:** hashed by Convex Auth (Scrypt) in `authAccounts`; never stored on `users`, never logged.
-- **PII fields:** `users.phone`, `users.name`, `users.email`, and `donorProfiles.bloodType`/`region`/`commune`. Blood data is treated as **health data**: opt-in, editable, minimized, and never exposed to hospitals beyond first name + blood group on a response.
+- **PII fields:** `users.phone`, `users.name`, `users.email`, and `donorProfiles.bloodType`/`region`/`commune`. Blood data is treated as **health data**: opt-in, editable, minimized, and never exposed to hospitals beyond the first name, blood group, commune and slot of a donor who confirmed a visit.
 - **Transit:** HTTPS/TLS everywhere (Vercel + Convex enforce it); payment redirects go only to the provider's HTTPS checkout.
 - **At rest:** Convex-managed encryption for documents and file storage; uploaded files are only returned by queries that have checked access; récépissés/agréments are visible to moderators only. Note that a Convex storage URL, once handed out, is unguessable but not time-limited — never return one to a caller who isn't allowed to see the file.
 - **Data minimization:** donor addresses are never attached to blood alerts; moderation sees exactly the donor-facing dossier, nothing more.

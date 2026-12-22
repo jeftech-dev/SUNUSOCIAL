@@ -322,7 +322,7 @@ export interface CauseDetailView {
   description: string;
   category: Category;
   urgency: Urgency;
-  organization: { id: Id<"structures">; name: string; verified: boolean; city: string };
+  organization: { name: string; verified: boolean; city: string };
   bannerUrl: string | null;
   raised: number;
   goal: number;

@@ -60,7 +60,7 @@ graph TD
 
 ### 3.1 Frontend — Donor / Structure app
 - **Purpose:** the public-facing product: landing, auth, donor browsing/donating/dashboard, structure dashboard and cause/proof management, hospital dashboard, blood module.
-- **Key routes/pages:** `/` (landing), `/connexion` & `/inscription` (auth), `/causes` (feed), `/causes/[id]` (detail + donation modal), `/profil` (donor dashboard), `/sang` (blood), `/structure/*` (org dashboard, create cause, proof), `/hopital/*` (stock, alerts).
+- **Key routes/pages:** `/` (landing), `/connexion` & `/inscription` (auth), `/causes` (feed, public), `/causes/[id]` (detail, public; donation modal for donors), `/don-de-sang` (public blood information), `/profil` (donor dashboard), `/sang` (blood), `/structure/*` (org dashboard, create cause, proof), `/hopital/*` (stock, alerts).
 - **Framework:** Next.js App Router + React 19 + TypeScript (strict); Tailwind CSS + shadcn/ui themed with the charte (DT-10); Convex React client for live data; Convex Auth for sessions (DT-1).
 - **Key responsibilities:** render French, mobile-first UI; drive the donation modal with live fee/net math; reflect realtime progress; guard routes by session role.
 

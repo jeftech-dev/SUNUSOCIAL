@@ -7,6 +7,7 @@ import { computeFee } from "../lib/money";
 import type { CauseCardView, Role } from "../lib/types";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { MAX_PAGE_SIZE, MAX_RANGE_SIZE } from "./causes";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -59,7 +60,7 @@ async function expectAppError(promise: Promise<unknown>, code: string) {
   expect(errorData(error).code).toBe(code);
 }
 
-type Client = Awaited<ReturnType<typeof as>>["client"];
+type Client = Pick<Awaited<ReturnType<typeof as>>["client"], "query">;
 type ListArgs = {
   category?: Doc<"causes">["category"];
   filter?: "urgent" | "almost" | "recent";
@@ -81,6 +82,38 @@ async function listAll(client: Client, args: ListArgs = {}, numItems = 50) {
     cursor = result.continueCursor;
   }
 }
+
+const CARD_FIELDS = [
+  "bannerUrl",
+  "category",
+  "endCondition",
+  "goal",
+  "id",
+  "organization",
+  "percent",
+  "raised",
+  "title",
+  "urgent",
+];
+const DETAIL_FIELDS = [
+  "bannerUrl",
+  "category",
+  "description",
+  "donorCount",
+  "endCondition",
+  "estimatedNet",
+  "featured",
+  "goal",
+  "id",
+  "organization",
+  "percent",
+  "raised",
+  "similar",
+  "status",
+  "title",
+  "urgency",
+];
+const SIMILAR_FIELDS = ["bannerUrl", "goal", "id", "percent", "raised", "title"];
 
 const causeByTitle = (t: T, title: string) =>
   t.run(async (ctx) => {
@@ -109,14 +142,31 @@ async function insertCause(
 // ---------------------------------------------------------------------------
 
 describe("causes.list", () => {
-  it("requires a signed-in donor or moderator", async () => {
+  it("gives a visitor the same public cards as every signed-in role (DB-19)", async () => {
     const t = await seeded();
-    const args = { paginationOpts: { numItems: 10, cursor: null } };
-    await expectAppError(t.query(api.causes.list, args), "UNAUTHENTICATED");
-    const { client: structure } = await as(t, "structure");
-    await expectAppError(structure.query(api.causes.list, args), "FORBIDDEN");
-    const { client: moderator } = await as(t, "moderator");
-    expect((await moderator.query(api.causes.list, args)).page.length).toBeGreaterThan(0);
+    const visitor = await listAll(t);
+    expect(visitor).toHaveLength(7);
+    for (const role of ["donor", "structure", "hospital", "moderator"] as const) {
+      expect(await listAll((await as(t, role)).client)).toEqual(visitor);
+    }
+  });
+
+  it("exposes only the fields of a card", async () => {
+    const t = await seeded();
+    for (const card of [...(await listAll(t)), (await t.query(api.causes.featured, {}))!]) {
+      expect(Object.keys(card).sort()).toEqual(CARD_FIELDS);
+      expect(Object.keys(card.organization).sort()).toEqual(["name", "verified"]);
+      expect(Object.keys(card.endCondition).sort()).toEqual(["deadline", "type"]);
+    }
+  });
+
+  it("caps the page size a visitor may ask for", async () => {
+    const t = await seeded();
+    for (let i = 0; i < MAX_PAGE_SIZE; i++) await insertCause(t, { title: `Cause ${i}` });
+    const { page } = await t.query(api.causes.list, {
+      paginationOpts: { numItems: 10_000, cursor: null },
+    });
+    expect(page).toHaveLength(MAX_PAGE_SIZE);
   });
 
   it("lists active causes of verified structures, soonest deadline first", async () => {
@@ -134,9 +184,9 @@ describe("causes.list", () => {
     expect(Number.isInteger(first.percent)).toBe(true);
   });
 
-  it("hides causes that are not active or whose structure is not verified", async () => {
+  it.each(["visitor", "donor"])("hides unlisted causes from a %s", async (who) => {
     const t = await seeded();
-    const { client } = await as(t, "donor");
+    const client = who === "visitor" ? t : (await as(t, "donor")).client;
     const pendingStructure = await t.run(async (ctx) =>
       (await ctx.db.query("structures").collect()).find((s) => s.status === "pending"),
     );
@@ -212,6 +262,43 @@ describe("causes.list", () => {
     expect(paged).toHaveLength(7);
     expect(new Set(paged.map((c) => c.id)).size).toBe(7);
   });
+
+  it("bounds what a visitor gets in one call, even with an endCursor", async () => {
+    const t = await seeded();
+    const extra = 2 * MAX_RANGE_SIZE + 10;
+    for (let i = 0; i < extra; i++) await insertCause(t, { title: `Cause en nombre ${i}` });
+    const page = (cursor: string | null, endCursor?: string) =>
+      t.query(api.causes.list, {
+        paginationOpts: { numItems: 1000, maximumRowsRead: 100_000, cursor, endCursor },
+      });
+
+    // Normal load-more: never more than a page, never a split.
+    const paged: string[] = [];
+    let cursor: string | null = null;
+    for (let done = false; !done;) {
+      const result: Awaited<ReturnType<typeof page>> = await page(cursor);
+      expect(result.pageStatus).not.toBe("SplitRequired");
+      expect(result.page.length).toBeLessThanOrEqual(MAX_PAGE_SIZE);
+      paged.push(...result.page.map((c) => c.id));
+      cursor = result.continueCursor;
+      done = result.isDone;
+    }
+    expect(new Set(paged).size).toBe(7 + extra);
+
+    // The whole feed as one range: nothing is loaded, the client is told to split it.
+    const whole = await page(null, cursor!);
+    expect(whole).toMatchObject({ page: [], pageStatus: "SplitRequired" });
+
+    // Splitting the way usePaginatedQuery does gives the same feed: nothing lost, nothing twice.
+    const range = async (from: string | null, to: string): Promise<string[]> => {
+      const result = await page(from, to);
+      expect(result.page.length).toBeLessThanOrEqual(MAX_RANGE_SIZE);
+      if (result.pageStatus !== "SplitRequired") return result.page.map((c) => c.id);
+      const middle = result.splitCursor!;
+      return [...(await range(from, middle)), ...(await range(middle, result.continueCursor))];
+    };
+    expect(await range(null, cursor!)).toEqual(paged);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -264,20 +351,41 @@ describe("causes.get", () => {
     expect(similarCategories.every((c) => c === "Santé")).toBe(true);
   });
 
-  it("returns null for malformed, unknown, unpublished or hidden causes", async () => {
+  it.each(["visitor", "donor"])("returns null for causes hidden from a %s", async (who) => {
     const t = await seeded();
-    const { client } = await as(t, "donor");
+    const client = who === "visitor" ? t : (await as(t, "donor")).client;
     expect(await client.query(api.causes.get, { id: "not-an-id" })).toBeNull();
 
     const pending = await insertCause(t, { title: "En modération", status: "pending_review" });
     expect(await client.query(api.causes.get, { id: pending })).toBeNull();
 
-    const deleted = await insertCause(t, { title: "Supprimée", status: "deleted" });
-    expect(await client.query(api.causes.get, { id: deleted })).toBeNull();
+    for (const status of ["deleted", "refused", "withdrawn"] as const) {
+      const hidden = await insertCause(t, { title: `Cause ${status}`, status });
+      expect(await client.query(api.causes.get, { id: hidden })).toBeNull();
+    }
 
     const cause = await causeByTitle(t, "Moustiquaires imprégnées");
     await t.run((ctx) => ctx.db.patch(cause.structureId, { suspendedAt: Date.now() }));
     expect(await client.query(api.causes.get, { id: cause._id })).toBeNull();
+  });
+
+  it("leaves the causes of a suspended structure out of the similar ones", async () => {
+    const t = await seeded();
+    const cause = await causeByTitle(t, "Kits d'hygiène pour 80 détenues");
+    const similarIds = async () =>
+      (await t.query(api.causes.get, { id: cause._id }))!.similar.map((s) => s.id);
+
+    const before = await similarIds();
+    const hidden = await t.run(async (ctx) => {
+      for (const id of before) {
+        const other = (await ctx.db.get(id))!;
+        if (other.structureId === cause.structureId) continue;
+        await ctx.db.patch(other.structureId, { suspendedAt: Date.now() });
+        return id;
+      }
+      throw new Error("no similar cause from another structure");
+    });
+    expect(await similarIds()).not.toContain(hidden);
   });
 
   it("still shows a closed cause", async () => {
@@ -287,12 +395,35 @@ describe("causes.get", () => {
     expect((await client.query(api.causes.get, { id: closed }))?.status).toBe("closed");
   });
 
-  it("requires a signed-in donor or moderator", async () => {
+  it("is public and exposes only the fields of the page (DB-19)", async () => {
     const t = await seeded();
-    const cause = await causeByTitle(t, "Moustiquaires imprégnées");
-    await expectAppError(t.query(api.causes.get, { id: cause._id }), "UNAUTHENTICATED");
+    const cause = await causeByTitle(t, "Kits d'hygiène pour 80 détenues");
+    const detail = (await t.query(api.causes.get, { id: cause._id }))!;
+
+    expect(Object.keys(detail).sort()).toEqual(DETAIL_FIELDS);
+    expect(Object.keys(detail.organization).sort()).toEqual(["city", "name", "verified"]);
+    expect(detail.similar.length).toBeGreaterThan(0);
+    for (const similar of detail.similar) {
+      expect(Object.keys(similar).sort()).toEqual(SIMILAR_FIELDS);
+    }
+
+    // Nothing from the structure's private record leaks through a text field either.
+    const structure = (await t.run((ctx) => ctx.db.get(cause.structureId)))!;
+    const json = JSON.stringify(detail);
+    for (const secret of [
+      structure._id,
+      structure.phone,
+      structure.email,
+      structure.contactName,
+      structure.receiptFileId,
+      structure.payout!.accountNumber,
+    ]) {
+      expect(secret).toBeTruthy();
+      expect(json).not.toContain(secret);
+    }
+
     const { client: hospital } = await as(t, "hospital");
-    await expectAppError(hospital.query(api.causes.get, { id: cause._id }), "FORBIDDEN");
+    expect(await hospital.query(api.causes.get, { id: cause._id })).toEqual(detail);
   });
 });
 

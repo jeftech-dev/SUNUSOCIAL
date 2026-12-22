@@ -9,6 +9,7 @@ import { FEED_PAGE_SIZE, useCauses } from "@/hooks/useCauses";
 import { useMe } from "@/hooks/useMe";
 import { feedSearch, type FeedParams } from "@/lib/feedParams";
 import { fr } from "@/lib/strings.fr";
+import { cn } from "@/lib/utils";
 
 import { CauseCard } from "./CauseCard";
 import { CauseFilters } from "./CauseFilters";
@@ -16,7 +17,7 @@ import { FeaturedCause } from "./FeaturedCause";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-/** 03 Accueil donateur: greeting, Coup de cœur, filters and the live list of causes. */
+/** 03 Accueil donateur: title or greeting, Coup de cœur, filters and the live causes. Public. */
 export function CausesFeed({ initial }: { initial: FeedParams }) {
   const me = useMe();
   const [params, setParams] = useState<FeedParams>(initial);
@@ -53,13 +54,19 @@ export function CausesFeed({ initial }: { initial: FeedParams }) {
     setSearch("");
     setParams({ query: "" });
   };
-  const firstName = me?.user.name.split(" ")[0] ?? "";
+  const donorName = me?.user.role === "donor" ? me.user.name.split(" ")[0] : null;
 
   return (
     <section className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-extrabold text-brand-blue sm:text-3xl">
-          {fr.feed.hello(firstName)}
+        {/* Hidden while the session loads, so a donor's greeting does not replace another title. */}
+        <h1
+          className={cn(
+            "font-heading text-2xl font-extrabold text-brand-blue sm:text-3xl",
+            me === undefined && "invisible",
+          )}
+        >
+          {donorName ? fr.feed.hello(donorName) : fr.feed.visitorTitle}
         </h1>
         <p className="text-muted-foreground">{fr.feed.intro}</p>
       </div>

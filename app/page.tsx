@@ -44,6 +44,20 @@ export default function Home() {
             <Link href="/connexion">{fr.nav.login}</Link>
           </Button>
         </div>
+        <nav aria-label={fr.landing.explore} className="flex flex-wrap gap-x-6 gap-y-2">
+          <Link
+            href="/causes"
+            className="font-semibold text-brand-blue underline underline-offset-4"
+          >
+            {fr.landing.seeCauses}
+          </Link>
+          <Link
+            href="/don-de-sang"
+            className="font-semibold text-brand-blue underline underline-offset-4"
+          >
+            {fr.landing.seeBlood}
+          </Link>
+        </nav>
         <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium">
           {Object.values(fr.landing.trust).map((item) => (
             <li key={item} className="flex items-center gap-2">

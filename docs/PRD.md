@@ -86,7 +86,7 @@ Twelve months from launch, SUNUSOCIAL is the place a Senegalese donor opens when
 **Acceptance criteria**
 - [ ] Donor signup requires name, phone, password and a valid SMS code sent to that phone; login is phone + password (no code at login).
 - [ ] Donor activity (signup, logins, donations, profile changes, refund requests) is recorded in the activity log.
-- [ ] A donor must be logged in to view and donate to causes.
+- [ ] A donor must be logged in to donate; causes can be viewed without an account (DB-19).
 - [ ] Structure/hospital signup collects org name, type, region→commune, responsible phone, email, password (≥ 12 chars), and a document upload (PDF/JPG/PNG, ≤ 5 MB).
 - [ ] New structures/hospitals start in **pending validation** and cannot publish until approved.
 - [ ] **Structure** signup (not hospitals, which never receive funds) collects a payout account (method, number, the responsible's name); the number is verified by SMS code, the moderator approves it with the documents, and a later change needs a new SMS code plus moderator re-approval.
@@ -96,7 +96,7 @@ Twelve months from launch, SUNUSOCIAL is the place a Senegalese donor opens when
 - [ ] Moderation platform is on its own URL and is unreachable with a donor/structure session.
 
 ### 5.2 Causes Feed & Discovery — P0
-**Description.** Post-login homepage shows verified causes grouped by category (Santé, Alimentation, Matériel) with secondary filters (Urgent, Presque atteint, Récent) and a manually curated weekly "Coup de cœur". Each card shows org (with a Vérifié badge), category, title, progress (raised / goal), percentage, and a "Voir plus" action.
+**Description.** Public page, no account needed to browse (DB-19), and the donor's homepage after login. It shows verified causes grouped by category (Santé, Alimentation, Matériel) with secondary filters (Urgent, Presque atteint, Récent) and a manually curated weekly "Coup de cœur". Each card shows org (with a Vérifié badge), category, title, progress (raised / goal), percentage, and a "Voir plus" action.
 **Acceptance criteria**
 - [ ] Only approved causes from verified structures appear.
 - [ ] Category tabs and secondary filters narrow the list; an empty state shows when nothing matches.

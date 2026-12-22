@@ -143,7 +143,7 @@ Same shape as `bloodProfile` above. Logged as `blood.optIn` or `profile.update`.
 
 ## Causes
 
-All three require a donor or moderator session. They only show **listed** causes: `active`, from a structure that is `approved` and not suspended (DT-34, DB-17). `causes.get` also shows a `closed` cause of such a structure.
+`causes.list`, `causes.featured` and `causes.get` are **public**: no session needed, and the same answer for every caller (DB-19). Every field below is therefore public; the other functions of this section keep their role checks. They only show **listed** causes: `active`, from a structure that is `approved` and not suspended (DT-34, DB-17). `causes.get` also shows a `closed` cause of such a structure.
 
 ### query `causes.list`
 Paginated with Convex's standard pagination, for `usePaginatedQuery`.
@@ -154,7 +154,7 @@ Paginated with Convex's standard pagination, for `usePaginatedQuery`.
   "category": "Alimentation",     // optional: Santé|Alimentation|Matériel
   "filter": "urgent",             // optional, one at a time: urgent|almost|recent
   "query": "lait",                // optional; searches cause titles (first 100 characters kept)
-  "paginationOpts": { "numItems": 12, "cursor": null }   // numItems capped at 48
+  "paginationOpts": { "numItems": 12, "cursor": null }   // numItems capped at 48; a range by endCursor over 96 causes answers SplitRequired
 }
 ```
 Order: soonest deadline first; `recent` = newest approval first; with `query`, by relevance (`recent` then has no effect). `urgent` = urgency `urgent`; `almost` = at least 75 % of the goal (`ALMOST_REACHED_PERCENT`).
@@ -198,7 +198,7 @@ A page can hold fewer items than asked when a structure stopped being verified; 
   "description": "…",
   "category": "Alimentation",
   "urgency": "urgent",
-  "organization": { "id": "…", "name": "Pouponnière Keur Khadija", "verified": true, "city": "Mbour, Thiès" },
+  "organization": { "name": "Pouponnière Keur Khadija", "verified": true, "city": "Mbour, Thiès" },
   "bannerUrl": "https://…",
   "raised": 4500,
   "goal": 10000,

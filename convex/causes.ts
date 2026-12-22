@@ -1,5 +1,6 @@
 // Causes: the donor read path (feed, Coup de cœur, detail). Spec: docs/API_CONTRACT.md "Causes".
-// Only active causes from verified structures are listed (DT-34).
+// Only active causes from verified structures are listed (DT-34). `list`, `featured` and `get` are
+// public (DB-19): anyone can call them, so they return only what the two pages show.
 
 import { paginationOptsValidator, type OrderedQuery } from "convex/server";
 import { v } from "convex/values";
@@ -34,6 +35,14 @@ const DESCRIPTION_MIN = 20;
 
 /** Largest feed page a client may ask for. */
 export const MAX_PAGE_SIZE = 48;
+/**
+ * Most causes one `list` call answers with. Convex ignores `numItems` when the client gives an
+ * `endCursor`, and then enforces neither `maximumRowsRead` nor `maximumBytesRead` (checked on a real
+ * deployment; convex-test does enforce them), so the handler checks the size of the range itself.
+ */
+export const MAX_RANGE_SIZE = 2 * MAX_PAGE_SIZE;
+/** Most causes scanned for one page of a filter that few causes match. */
+const MAX_ROWS_READ = 1000;
 /** Longest search text kept; Convex search also caps the number of terms. */
 const MAX_SEARCH_LENGTH = 100;
 const SIMILAR_COUNT = 3;
@@ -88,7 +97,7 @@ function feedQuery(
   return ordered;
 }
 
-/** The causes feed, paginated for `usePaginatedQuery`. */
+/** The causes feed, paginated for `usePaginatedQuery`. Public. */
 export const list = query({
   args: {
     category: v.optional(categoryV),
@@ -97,7 +106,6 @@ export const list = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    await requireRole(ctx, "donor", "moderator");
     const text = (args.query ?? "").trim().slice(0, MAX_SEARCH_LENGTH);
     const result = await feedQuery(ctx, {
       category: args.category,
@@ -106,12 +114,19 @@ export const list = query({
     }).paginate({
       ...args.paginationOpts,
       numItems: Math.min(Math.max(args.paginationOpts.numItems, 1), MAX_PAGE_SIZE),
+      maximumRowsRead: MAX_ROWS_READ,
     });
+
+    // Too large a range gets no causes (nor their structures and banners): `usePaginatedQuery` answers `SplitRequired` by asking for the
+    // two halves. Searches have no split cursor (Convex caps them at 1,024 results): cut those.
+    if (result.page.length > MAX_RANGE_SIZE && result.splitCursor) {
+      return { ...result, page: [], pageStatus: "SplitRequired" as const };
+    }
 
     // A page can come back shorter than asked when a structure is no longer verified.
     const structureOf = structureLoader(ctx);
     const page: CauseCardView[] = [];
-    for (const cause of result.page) {
+    for (const cause of result.page.slice(0, MAX_RANGE_SIZE)) {
       const structure = await structureOf(cause.structureId);
       if (isListed(cause, structure) && structure) {
         page.push(await toCardView(ctx, cause, structure));
@@ -121,11 +136,10 @@ export const list = query({
   },
 });
 
-/** The "Coup de cœur de la semaine" (DB-6), or null when none is set. */
+/** The "Coup de cœur de la semaine" (DB-6), or null when none is set. Public. */
 export const featured = query({
   args: {},
   handler: async (ctx): Promise<CauseCardView | null> => {
-    await requireRole(ctx, "donor", "moderator");
     const cause = await ctx.db
       .query("causes")
       .withIndex("by_featured", (q) => q.gt("featuredAt", 0))
@@ -141,11 +155,11 @@ export const featured = query({
 /**
  * One cause, or null when it doesn't exist or isn't visible: an active or closed cause of a
  * verified structure. Takes a string so a malformed id in the URL is "not found", not a crash.
+ * Public.
  */
 export const get = query({
   args: { id: v.string() },
   handler: async (ctx, args): Promise<CauseDetailView | null> => {
-    await requireRole(ctx, "donor", "moderator");
     const id = ctx.db.normalizeId("causes", args.id);
     const cause = id && (await ctx.db.get(id));
     if (!cause || (cause.status !== "active" && cause.status !== "closed")) return null;
@@ -176,7 +190,6 @@ export const get = query({
       category: cause.category,
       urgency: cause.urgency,
       organization: {
-        id: structure._id,
         name: structure.name,
         verified: true,
         city: `${structure.commune}, ${structure.region}`,

@@ -14,6 +14,7 @@ import { Field, FormError } from "@/components/forms/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/convex/_generated/api";
+import { afterLoginPath, withNext } from "@/lib/authz";
 import { toUiError } from "@/lib/errors";
 import { fr } from "@/lib/strings.fr";
 import {
@@ -28,7 +29,7 @@ import { OtpStep } from "./OtpStep";
 type Errors = Partial<Record<"name" | "phone" | "password" | "commune", string>>;
 
 /** Donor signup (PARCOURS S02): the account is created only once the SMS code is verified. */
-export function DonorSignupForm() {
+export function DonorSignupForm({ next: nextPath }: { next?: string | null }) {
   const sendCode = useAction(api.otp.send);
   const register = useAction(api.auth.registerDonor);
   const { signIn } = useAuthActions();
@@ -99,9 +100,9 @@ export function DonorSignupForm() {
     }
     try {
       await signIn("password", { flow: "signIn", identifier: valid.phone, password });
-      router.replace("/causes");
+      router.replace(afterLoginPath("donor", nextPath));
     } catch {
-      router.replace("/connexion");
+      router.replace(withNext("/connexion", nextPath));
     }
     return null;
   }

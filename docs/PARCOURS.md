@@ -12,7 +12,7 @@ Ce document décrit **tout ce qui va être développé**, sous la forme d'un seu
 
 **Les repères :** `▶ Bouton` indique le bouton cliqué. ⚠ **Gn** signale un point **non décidé** : la proposition de JËFTECH figure dans le tableau sous le schéma.
 
-Le schéma couvre 31 scénarios, 77 boutons et 14 points à trancher.
+Le schéma couvre 31 scénarios, 79 boutons et 14 points à trancher.
 
 ## Le schéma complet
 
@@ -27,8 +27,10 @@ sequenceDiagram
   rect rgba(128, 128, 128, 0.08)
   Note over D,H: S01 · Visiteur non connecté
   D->>Y: Ouvre l'accueil public : comment ça marche +<br/>fil public des preuves validées (sans compte)
-  D->>Y: Ouvre le lien d'une cause sans être connecté
-  Y->>D: Redirige vers la connexion : il faut un compte<br/>pour voir les causes et donner
+  D->>Y: ▶ Voir les causes · Parcourt le fil et les<br/>fiches des causes sans compte, en lecture<br/>seule
+  D->>Y: Clique sur « Faire un don » dans une fiche
+  Y->>D: Redirige vers la connexion ou l'inscription :<br/>il faut un compte donateur pour donner. Il<br/>revient ensuite sur la cause
+  D->>Y: ▶ Devenir donneur · Lit la page publique du<br/>don de sang (fonctionnement, « Avant de venir<br/>»), sans aucune alerte en cours, puis<br/>s'inscrit
   D->>Y: ▶ Créer mon compte / Inscrire ma structure ·<br/>Choisit un parcours
   end
   rect rgba(128, 128, 128, 0.08)
@@ -53,7 +55,7 @@ sequenceDiagram
   alt Système · Identifiants corrects
     Y->>D: Session ouverte 7 jours, connexion enregistrée<br/>dans l'historique
   else Système · Identifiants faux
-    Y->>D: « Identifiant ou mot de passe incorrect » (5 essais<br/>par 10 min, puis attente)
+    Y->>D: « Identifiant ou mot de passe incorrect » (5<br/>essais par 10 min, puis attente)
   end
   Y->>D: Au bout de 7 jours, la session expire : retour<br/>à la connexion
   D->>Y: ▶ Déconnexion · Ferme sa session
@@ -63,7 +65,7 @@ sequenceDiagram
   D->>Y: ▶ Mot de passe oublié ? · Saisit son numéro
   Y->>D: Envoie un code SMS au numéro vérifié (même<br/>message que le compte existe ou non)
   D->>Y: ▶ Changer mon mot de passe · Saisit le code +<br/>un nouveau mot de passe
-  Y->>D: Mot de passe changé, toutes ses anciennes sessions<br/>fermées, nouvelle connexion automatique, action enregistrée
+  Y->>D: Mot de passe changé, toutes ses anciennes<br/>sessions fermées, nouvelle connexion<br/>automatique, action enregistrée
   S->>Y: ▶ Mot de passe oublié ? · Structure, hôpital<br/>ou modérateur : saisit son e-mail
   Y->>S: Envoie un lien par e-mail, valable 30 min et<br/>utilisable une seule fois
   S->>Y: Choisit un nouveau mot de passe (12 caractères<br/>min.) , le code SMS sera demandé à la<br/>prochaine connexion
@@ -230,8 +232,8 @@ sequenceDiagram
   Note over D,H: S18 · Faire un don<br/>Point de départ : Donateur connecté, cause active
   D->>Y: ▶ Voir plus · Parcourt le fil : catégories,<br/>filtres Urgent, Presque atteint, Récent
   Y->>D: Fiche de la cause : bannière, structure<br/>vérifiée, progression, nombre de donateurs,<br/>date limite, causes similaires
-  D->>D: ▶ Faire un don · Ouvre la fenêtre de don,<br/>choisit 500, 1 000 ou 5 000 FCFA ou saisit le montant envoyé ou le montant reçu par la structure (l'autre champ se calcule tout seul, 500 envoyés min.), et Orange Money ou Wave
-  Y->>D: Affiche en direct les frais NabooPay (3 %),<br/>la commission SUNUSOCIAL (2 %) et le net que recevra la structure
+  D->>D: ▶ Faire un don · Ouvre la fenêtre de don,<br/>choisit 500, 1 000 ou 5 000 FCFA ou saisit le<br/>montant envoyé ou le montant reçu par la<br/>structure (l'autre champ se calcule tout seul,<br/>500 envoyés min.), et Orange Money ou Wave
+  Y->>D: Affiche en direct les frais NabooPay (3 %), la<br/>commission SUNUSOCIAL (2 %) et le net que<br/>recevra la structure
   D->>Y: ▶ Confirmer le don · Confirme
   Y->>D: Enregistre le don « en attente » puis ouvre la<br/>page de paiement NabooPay
   alt Donateur · Paiement réussi
@@ -266,7 +268,7 @@ sequenceDiagram
   Note over D,M: ⚠ G1 non décidé · Demande de remboursement en attente au moment où la cause se<br/>termine
   alt Modérateur · Rembourser
     M->>Y: ▶ Rembourser · Accepte (décision définitive)
-    Y->>Y: Versement du montant net (don moins frais<br/>NabooPay et commission SUNUSOCIAL) vers le numéro du donateur
+    Y->>Y: Versement du montant net (don moins frais<br/>NabooPay et commission SUNUSOCIAL) vers le<br/>numéro du donateur
     Y->>D: « X FCFA remboursés » par notification + SMS
     Y->>S: Le montant collecté de la cause diminue<br/>d'autant
   else Modérateur · Refuser
@@ -373,7 +375,7 @@ sequenceDiagram
   Note over D,H: S29 · Le donneur répond à une alerte
   D->>Y: ▶ Je peux donner · Choisit un créneau de<br/>passage
   D->>Y: ▶ Confirmer ma venue · Confirme
-  Y->>H: Nouveau donneur attendu : prénom et groupe<br/>seulement, jamais l'adresse
+  Y->>H: Nouveau donneur attendu : prénom, groupe,<br/>commune et créneau, jamais l'adresse
   Y->>D: Rappel par SMS environ 2 h avant le créneau
   D->>Y: ▶ Annuler ma venue · Ne peut plus venir
   Note over D,H: ⚠ G14 non décidé · Annuler sa venue pour un don de sang
@@ -466,6 +468,7 @@ Chaque bouton du produit, qui le voit, et le scénario du schéma où ses consé
 | Confirmer ma venue | Donateur | Confirme | S29 |
 | Créer mon compte / Inscrire ma structure | Donateur | Choisit un parcours | S01 |
 | Demander un remboursement | Donateur | Sur un don dont les fonds ne sont pas encore versés : explique (5 caractères min.) et confirme le numéro qui recevra le remboursement | S20 |
+| Devenir donneur | Donateur | Lit la page publique du don de sang (fonctionnement, « Avant de venir »), sans aucune alerte en cours, puis s'inscrit | S01 |
 | Déconnexion | Donateur | Ferme sa session | S03 |
 | Désactiver | Donateur | Peut tout désactiver à tout moment : il ne reçoit plus d'alerte | S27 |
 | Enregistrer | Donateur | Active « Je souhaite être alerté pour les dons de sang » (désactivé par défaut), choisit son groupe ou « Je ne sais pas », sa région puis sa commune, et les SMS | S27 |
@@ -482,6 +485,7 @@ Chaque bouton du produit, qui le voit, et le scénario du schéma où ses consé
 | Tout marquer comme lu | Donateur | Marque tout comme lu | S06 |
 | Voir | Donateur | Ouvre une notification et va directement à l'écran concerné | S06 |
 | Voir la preuve | Donateur | Ouvre le dossier d'une cause financée, quand il est validé | S19 |
+| Voir les causes | Donateur | Parcourt le fil et les fiches des causes sans compte, en lecture seule | S01 |
 | Voir plus | Donateur | Parcourt le fil : catégories, filtres Urgent, Presque atteint, Récent | S18 |
 | Vérifier le code et continuer | Donateur | Valide le code | S02 |
 | Clôturer l'alerte | Hôpital | Objectif atteint ou besoin couvert | S31 |

@@ -8,5 +8,10 @@ export const metadata: Metadata = { title: `${fr.nav.signup} — ${fr.app.name}`
 
 export default async function SignupPage({ searchParams }: PageProps<"/inscription">) {
   const params = await searchParams;
-  return <SignupPanel initialKind={firstParam(params.role) === "org" ? "organization" : "donor"} />;
+  return (
+    <SignupPanel
+      initialKind={firstParam(params.role) === "org" ? "organization" : "donor"}
+      next={firstParam(params.next) ?? null}
+    />
+  );
 }

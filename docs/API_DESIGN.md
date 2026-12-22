@@ -34,7 +34,7 @@ Structure, hospital and moderator sessions must complete `otp.verifyLogin` (SMS 
 **Public (no session) reads:**
 - Landing content and the **public proofs feed** (validated proof dossiers) — visible without an account.
 
-Everything else requires a session. **Donors must be logged in to view and donate to causes.** Moderation functions require a moderator session and live behind the separate moderation URL.
+Everything else requires a session. **Donors must be logged in to donate; viewing causes is public (DB-19).** Moderation functions require a moderator session and live behind the separate moderation URL.
 
 ## Resource Map
 
@@ -55,9 +55,9 @@ Everything else requires a session. **Donors must be logged in to view and donat
 ### Causes
 | Kind | Function | Description | Auth |
 |------|----------|-------------|------|
-| query | `causes.list` | Paginated active causes of verified structures; filter by category + Urgent/Presque atteint/Récent + title search | Donor, Moderator |
-| query | `causes.featured` | Weekly editor's pick (null when none) | Donor, Moderator |
-| query | `causes.get` | One cause with progress, end condition, similar causes (null when not visible) | Donor, Moderator |
+| query | `causes.list` | Paginated active causes of verified structures; filter by category + Urgent/Presque atteint/Récent + title search | Public (DB-19) |
+| query | `causes.featured` | Weekly editor's pick (null when none) | Public (DB-19) |
+| query | `causes.get` | One cause with progress, end condition, similar causes (null when not visible) | Public (DB-19) |
 | query | `causes.mine` | A structure's own causes with status timeline | Structure |
 | mutation | `causes.create` | Submit a cause (→ Soumise/En modération) | Structure |
 | mutation | `causes.update` | Edit a cause (pre-publication or allowed fields) | Structure |

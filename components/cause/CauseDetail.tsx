@@ -9,6 +9,8 @@ import { VerifiedBadge } from "@/components/common/VerifiedBadge";
 import { WhatsAppButton } from "@/components/common/WhatsAppButton";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
+import { useMe } from "@/hooks/useMe";
+import { withNext } from "@/lib/authz";
 import { formatFCFA } from "@/lib/money";
 import { fr } from "@/lib/strings.fr";
 import type { CauseDetailView, SimilarCauseView } from "@/lib/types";
@@ -118,9 +120,7 @@ function Detail({ cause }: { cause: CauseDetailView }) {
               {fr.causeDetail.closed}
             </p>
           ) : (
-            <Button variant="cta" size="lg" onClick={() => setDonating(true)}>
-              {fr.common.donate}
-            </Button>
+            <DonateAction causeId={cause.id} onDonate={() => setDonating(true)} />
           )}
           <p className="text-sm text-muted-foreground">
             {fr.causeDetail.estimatedNet(formatFCFA(cause.estimatedNet))}
@@ -156,6 +156,48 @@ function Detail({ cause }: { cause: CauseDetailView }) {
         />
       )}
     </article>
+  );
+}
+
+/**
+ * "Faire un don" opens the modal for a donor and sends a visitor to the login page, then back here.
+ * Structures and hospitals only read (the server refuses their donations too).
+ */
+function DonateAction({ causeId, onDonate }: { causeId: string; onDonate: () => void }) {
+  const me = useMe();
+  if (me === null) {
+    const next = `/causes/${causeId}`;
+    return (
+      <div className="flex flex-col gap-2">
+        <Link
+          href={withNext("/connexion", next)}
+          className={buttonVariants({ variant: "cta", size: "lg" })}
+        >
+          {fr.common.donate}
+        </Link>
+        <p className="text-sm text-muted-foreground">
+          {fr.causeDetail.accountNeeded}{" "}
+          <Link
+            href={withNext("/inscription", next)}
+            className="font-semibold text-brand-blue underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {fr.nav.signup}
+          </Link>
+        </p>
+      </div>
+    );
+  }
+  if (me && me.user.role !== "donor") {
+    return (
+      <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+        {fr.causeDetail.donorsOnly}
+      </p>
+    );
+  }
+  return (
+    <Button variant="cta" size="lg" disabled={me === undefined} onClick={onDonate}>
+      {fr.common.donate}
+    </Button>
   );
 }
 

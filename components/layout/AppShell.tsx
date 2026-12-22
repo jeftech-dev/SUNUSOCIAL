@@ -8,15 +8,18 @@ import { MainNav, type NavItem } from "@/components/layout/BottomNav";
 import { fr } from "@/lib/strings.fr";
 import { whatsappLink } from "@/lib/whatsapp";
 
-/** Header + content frame for the signed-in spaces. */
+/** Header + content frame of the app's spaces and public pages. */
 export function AppShell({
   home,
   nav,
+  actions = <SignOutButton />,
   children,
 }: {
   home: string;
   /** Primary navigation links shown in the header (e.g. the donor's Causes / Mon profil). */
   nav?: NavItem[];
+  /** End of the header; the sign-out button unless the page is open to visitors. */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   // With several links the mobile nav moves to a bottom bar; a single link stays in the header.
@@ -38,7 +41,7 @@ export function AppShell({
           </Link>
           <div className="flex items-center gap-4">
             {nav && nav.length > 0 && <MainNav items={nav} bottomOnMobile={bottomNav} />}
-            <SignOutButton />
+            {actions}
           </div>
         </div>
       </header>

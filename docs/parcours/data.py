@@ -32,8 +32,10 @@ SCENARIOS = [
     # ------------------------------------------------------------------ A. Comptes
     SC("S01", "Comptes", "Visiteur non connecté", [
         M("D", "Y", "Ouvre l'accueil public : comment ça marche + fil public des preuves validées (sans compte)"),
-        M("D", "Y", "Ouvre le lien d'une cause sans être connecté"),
-        M("Y", "D", "Redirige vers la connexion : il faut un compte pour voir les causes et donner"),
+        M("D", "Y", "Parcourt le fil et les fiches des causes sans compte, en lecture seule", "Voir les causes"),
+        M("D", "Y", "Clique sur « Faire un don » dans une fiche"),
+        M("Y", "D", "Redirige vers la connexion ou l'inscription : il faut un compte donateur pour donner. Il revient ensuite sur la cause"),
+        M("D", "Y", "Lit la page publique du don de sang (fonctionnement, « Avant de venir »), sans aucune alerte en cours, puis s'inscrit", "Devenir donneur"),
         M("D", "Y", "Choisit un parcours", "Créer mon compte / Inscrire ma structure"),
     ]),
     SC("S02", "Comptes", "Inscription d'un donateur (numéro vérifié par SMS)", [
@@ -256,8 +258,8 @@ SCENARIOS = [
     SC("S18", "Dons", "Faire un don", [
         M("D", "Y", "Parcourt le fil : catégories, filtres Urgent, Presque atteint, Récent", "Voir plus"),
         M("Y", "D", "Fiche de la cause : bannière, structure vérifiée, progression, nombre de donateurs, date limite, causes similaires"),
-        M("D", "D", "Ouvre la fenêtre de don, choisit 500, 1 000 ou 5 000 FCFA ou un montant libre (500 min.), et Orange Money ou Wave", "Faire un don"),
-        M("Y", "D", "Affiche en direct les frais NabooPay (3 %) et le net que recevra la structure"),
+        M("D", "D", "Ouvre la fenêtre de don, choisit 500, 1 000 ou 5 000 FCFA ou saisit le montant envoyé ou le montant reçu par la structure (l'autre champ se calcule tout seul, 500 envoyés min.), et Orange Money ou Wave", "Faire un don"),
+        M("Y", "D", "Affiche en direct les frais NabooPay (3 %), la commission SUNUSOCIAL (2 %) et le net que recevra la structure"),
         M("D", "Y", "Confirme", "Confirmer le don"),
         M("Y", "D", "Enregistre le don « en attente » puis ouvre la page de paiement NabooPay"),
         ALT("D", [
@@ -295,7 +297,7 @@ SCENARIOS = [
         ALT("M", [
             ("Rembourser", [
                 M("M", "Y", "Accepte (décision définitive)", "Rembourser"),
-                M("Y", "Y", "Versement du montant net (don moins frais NabooPay) vers le numéro du donateur"),
+                M("Y", "Y", "Versement du montant net (don moins frais NabooPay et commission SUNUSOCIAL) vers le numéro du donateur"),
                 M("Y", "D", "« X FCFA remboursés » par notification + SMS"),
                 M("Y", "S", "Le montant collecté de la cause diminue d'autant"),
             ]),
@@ -417,7 +419,7 @@ SCENARIOS = [
     SC("S29", "Don de sang", "Le donneur répond à une alerte", [
         M("D", "Y", "Choisit un créneau de passage", "Je peux donner"),
         M("D", "Y", "Confirme", "Confirmer ma venue"),
-        M("Y", "H", "Nouveau donneur attendu : prénom et groupe seulement, jamais l'adresse"),
+        M("Y", "H", "Nouveau donneur attendu : prénom, groupe, commune et créneau, jamais l'adresse"),
         M("Y", "D", "Rappel par SMS environ 2 h avant le créneau"),
         M("D", "Y", "Ne peut plus venir", "Annuler ma venue"),
         GAP("G14"),
