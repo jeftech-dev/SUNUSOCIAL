@@ -11,7 +11,7 @@ export type NavItem = { href: string; label: string; badge?: ReactNode };
 const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-ring";
 
 /**
- * Primary navigation of the signed-in spaces, rendered once so each badge mounts once. With
+ * Primary navigation of the app, rendered once so each badge mounts once. With
  * `bottomOnMobile` it is a bar pinned to the bottom of the screen below the `sm` breakpoint and
  * a row of header links above it; otherwise it is always the header row. The bar's height is
  * `--bottom-nav-height` (globals.css), which the AppShell reserves under the content.

@@ -36,6 +36,9 @@ export const fr = {
       proof: "Preuve publiée pour chaque cause",
     },
     howItWorks: "Comment ça marche",
+    explore: "Découvrir",
+    seeCauses: "Voir les causes",
+    seeBlood: "Le don de sang, comment ça marche",
     proofs: "Preuves de réception",
   },
 
@@ -54,6 +57,7 @@ export const fr = {
     causes: "Causes",
     profile: "Mon profil",
     blood: "Don de sang",
+    mySpace: "Mon espace",
     hospitalDashboard: "Tableau de bord",
     hospitalAlert: "Émettre une alerte",
     login: "Se connecter",
@@ -308,6 +312,40 @@ export const fr = {
     },
   },
 
+  /**
+   * Public page /don-de-sang (DB-19). It describes the module as built and never names a hospital
+   * or an alert. Wording to be validated by the board, with "Avant de venir" (blood.donor.before).
+   */
+  bloodInfo: {
+    title: "Don de sang",
+    steps: [
+      {
+        title: "Créez votre compte",
+        body: "Inscrivez-vous avec votre numéro de téléphone, puis activez les alertes en indiquant votre groupe sanguin («\u00a0Je ne sais pas\u00a0» est possible), votre région et votre commune.",
+      },
+      {
+        title: "Un hôpital a besoin de sang",
+        body: "Un hôpital vérifié publie une alerte. Vous êtes prévenu si votre groupe est recherché dans votre commune.",
+      },
+      {
+        title: "Vous confirmez votre venue",
+        body: "Vous choisissez un créneau. Vous pouvez annuler si vous avez un empêchement.",
+      },
+      {
+        title: "Vous donnez à l'hôpital",
+        body: "Le médecin confirme votre aptitude sur place, puis l'hôpital enregistre votre don.",
+      },
+    ],
+    ctaTitle: "Prêt à aider\u00a0?",
+    ctaBody:
+      "L'inscription est gratuite. Vous pouvez désactiver les alertes à tout moment depuis votre espace.",
+    cta: "Devenir donneur",
+    ctaDonor: "Voir mon espace don de sang",
+    privacyTitle: "Vos données de santé",
+    privacy:
+      "Votre groupe sanguin est une donnée de santé. Si vous confirmez votre venue, l'hôpital voit votre prénom et votre groupe sanguin, pas votre adresse. Les alertes en cours ne sont visibles que par les donneurs connectés.",
+  },
+
   bloodAlertLevelHints: {
     vitale: "Moins de 24 h",
     urgente: "Sous 72 h",
@@ -524,6 +562,8 @@ export const fr = {
   /** 03 Accueil donateur. */
   feed: {
     hello: (firstName: string) => `Bonjour ${firstName} 👋`,
+    /** Title for a visitor without an account. */
+    visitorTitle: "Les causes à soutenir",
     intro: "Voici les besoins vérifiés qui attendent votre soutien aujourd'hui.",
     all: "Tous",
     categoriesLabel: "Catégories",
@@ -565,6 +605,8 @@ export const fr = {
     paymentFailed:
       "Le paiement n'a pas abouti\u00a0: votre don n'a pas été compté. Vous pouvez réessayer.",
     similar: "Causes similaires",
+    accountNeeded: "Il faut un compte donateur pour donner. Pas encore inscrit\u00a0?",
+    donorsOnly: "Les dons se font avec un compte donateur.",
     notFound: "Cette cause n'existe plus.",
     notFoundBack: "Voir les causes ouvertes",
   },

@@ -9,7 +9,7 @@ import { Field, FormError } from "@/components/forms/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMe } from "@/hooks/useMe";
-import { HOME_FOR_ROLE, safeNextPath } from "@/lib/authz";
+import { afterLoginPath, withNext } from "@/lib/authz";
 import { signInErrorMessage } from "@/lib/errors";
 import { fr } from "@/lib/strings.fr";
 import { normalizeIdentifier } from "@/lib/validation";
@@ -44,7 +44,7 @@ export function LoginForm({
   // Signed in and verified: go to the requested page or the role's home.
   useEffect(() => {
     if (me && me.mfaVerified) {
-      router.replace(safeNextPath(next) ?? HOME_FOR_ROLE[me.user.role]);
+      router.replace(afterLoginPath(me.user.role, next));
     }
   }, [me, next, router]);
 
@@ -147,7 +147,10 @@ export function LoginForm({
       {audience === "app" ? (
         <p className="text-sm text-muted-foreground">
           {fr.auth.login.noAccount}{" "}
-          <Link href={isDonor ? "/inscription" : "/inscription?role=org"} className="font-semibold">
+          <Link
+            href={isDonor ? withNext("/inscription", next) : "/inscription?role=org"}
+            className="font-semibold"
+          >
             {fr.auth.login.createAccount}
           </Link>
         </p>

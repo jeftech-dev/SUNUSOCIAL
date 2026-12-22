@@ -1,5 +1,6 @@
 // Causes: the donor read path (feed, Coup de cœur, detail). Spec: docs/API_CONTRACT.md "Causes".
-// Only active causes from verified structures are listed (DT-34).
+// Only active causes from verified structures are listed (DT-34). `list`, `featured` and `get` are
+// public (DB-19): anyone can call them, so they return only what the two pages show.
 
 import { paginationOptsValidator, type OrderedQuery } from "convex/server";
 import { v } from "convex/values";
@@ -88,7 +89,7 @@ function feedQuery(
   return ordered;
 }
 
-/** The causes feed, paginated for `usePaginatedQuery`. */
+/** The causes feed, paginated for `usePaginatedQuery`. Public. */
 export const list = query({
   args: {
     category: v.optional(categoryV),
@@ -97,7 +98,6 @@ export const list = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    await requireRole(ctx, "donor", "moderator");
     const text = (args.query ?? "").trim().slice(0, MAX_SEARCH_LENGTH);
     const result = await feedQuery(ctx, {
       category: args.category,
@@ -121,11 +121,10 @@ export const list = query({
   },
 });
 
-/** The "Coup de cœur de la semaine" (DB-6), or null when none is set. */
+/** The "Coup de cœur de la semaine" (DB-6), or null when none is set. Public. */
 export const featured = query({
   args: {},
   handler: async (ctx): Promise<CauseCardView | null> => {
-    await requireRole(ctx, "donor", "moderator");
     const cause = await ctx.db
       .query("causes")
       .withIndex("by_featured", (q) => q.gt("featuredAt", 0))
@@ -141,11 +140,11 @@ export const featured = query({
 /**
  * One cause, or null when it doesn't exist or isn't visible: an active or closed cause of a
  * verified structure. Takes a string so a malformed id in the URL is "not found", not a crash.
+ * Public.
  */
 export const get = query({
   args: { id: v.string() },
   handler: async (ctx, args): Promise<CauseDetailView | null> => {
-    await requireRole(ctx, "donor", "moderator");
     const id = ctx.db.normalizeId("causes", args.id);
     const cause = id && (await ctx.db.get(id));
     if (!cause || (cause.status !== "active" && cause.status !== "closed")) return null;
@@ -176,7 +175,6 @@ export const get = query({
       category: cause.category,
       urgency: cause.urgency,
       organization: {
-        id: structure._id,
         name: structure.name,
         verified: true,
         city: `${structure.commune}, ${structure.region}`,

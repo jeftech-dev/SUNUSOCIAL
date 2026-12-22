@@ -10,7 +10,7 @@ import {
 } from "@convex-dev/auth/nextjs/server";
 import { NextResponse } from "next/server";
 
-import { isModerationHost, PROTECTED_PREFIXES } from "./lib/authz";
+import { isModerationHost, isProtectedPath } from "./lib/authz";
 
 const SESSION_COOKIE_MAX_AGE_S = 7 * 24 * 60 * 60; // DB-8
 
@@ -37,10 +37,7 @@ export default convexAuthNextjsMiddleware(
     if (pathname === "/moderation" || pathname.startsWith("/moderation/")) {
       return new NextResponse(null, { status: 404 });
     }
-    const isProtected = PROTECTED_PREFIXES.some(
-      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-    );
-    if (isProtected && !(await convexAuth.isAuthenticated())) {
+    if (isProtectedPath(pathname) && !(await convexAuth.isAuthenticated())) {
       const url = request.nextUrl.clone();
       url.pathname = "/connexion";
       url.search = `?next=${encodeURIComponent(pathname + search)}`;
