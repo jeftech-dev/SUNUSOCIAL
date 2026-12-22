@@ -822,6 +822,7 @@ describe("password reset", () => {
     await asSession(t, userId);
     advance(61_000);
     await t.action(api.otp.send, { purpose: "password_reset", phone: DONOR_PHONE });
+    await t.finishAllScheduledFunctions(() => {});
     await t.action(api.passwordReset.resetWithSmsCode, {
       phone: DONOR_PHONE,
       code: lastSmsCode(DONOR_PHONE),
@@ -835,6 +836,7 @@ describe("password reset", () => {
   it("answers the same for an unknown number, without sending an SMS", async () => {
     const t = setup();
     const result = await t.action(api.otp.send, { purpose: "password_reset", phone: DONOR_PHONE });
+    await t.finishAllScheduledFunctions(() => {});
     expect(result.to).toBe("+221 77 ••• 45 67");
     expect(logs.some((l) => l.startsWith("[SMS console]"))).toBe(false);
   });

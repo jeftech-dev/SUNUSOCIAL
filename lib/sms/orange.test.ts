@@ -140,10 +140,33 @@ describe("Orange SMS provider", () => {
     expect(urls()).toEqual(["token", "send"]);
   });
 
-  it.each([429, 503, 504])("retries a %i with growing waits", async (status) => {
+  it.each([429, 503])("retries a send answered %i with growing waits", async (status) => {
     const { provider, waits } = setup([tokenReply(), reply(status), reply(status), sent()]);
     await provider.send(TO, TEXT);
     expect(waits).toEqual([1_000, 3_000]);
+  });
+
+  it.each([429, 503, 504])("retries a token request answered %i", async (status) => {
+    const { provider, waits, urls } = setup([reply(status), reply(status), tokenReply(), sent()]);
+    await provider.send(TO, TEXT);
+    expect(waits).toEqual([1_000, 3_000]);
+    expect(urls()).toEqual(["token", "token", "token", "send"]);
+  });
+
+  it("stops after one send answered 504, which may have gone out", async () => {
+    const { provider, waits, urls } = setup([tokenReply(), reply(504)]);
+    expect(await failureOf(provider.send(TO, TEXT))).toMatchObject({
+      kind: "unavailable",
+      maybeSent: true,
+    });
+    expect(waits).toEqual([]);
+    expect(urls()).toEqual(["token", "send"]);
+  });
+
+  it("remembers that a 504 after a refused try may have gone out", async () => {
+    const { provider, urls } = setup([tokenReply(), reply(503), reply(504)]);
+    expect(await failureOf(provider.send(TO, TEXT))).toMatchObject({ maybeSent: true });
+    expect(urls()).toEqual(["token", "send", "send"]);
   });
 
   it("stops after three tries", async () => {

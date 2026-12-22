@@ -2,7 +2,7 @@
 
 import { useAction } from "convex/react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { Field, FormError } from "@/components/forms/Field";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { convexSiteUrl } from "@/lib/convexSite";
 import { toUiError } from "@/lib/errors";
 import { communesOf, REGIONS } from "@/lib/geo";
+import { sendMissingCodes, type CodeRound, type CodeTarget } from "@/lib/signupCodes";
 import { fr } from "@/lib/strings.fr";
 import {
   HOSPITAL_TYPE,
@@ -105,6 +106,8 @@ export function OrganizationSignupForm() {
   const [uploaded, setUploaded] = useState<{ fileId: Id<"_storage">; phone: string } | null>(null);
   const [sent, setSent] = useState<SentCodes | null>(null);
   const [done, setDone] = useState(false);
+  /** Codes that went out before another one failed: a retry does not send them again. */
+  const codeRound = useRef<CodeRound>(new Map());
 
   const isHospital = type === HOSPITAL_TYPE;
 
@@ -154,11 +157,10 @@ export function OrganizationSignupForm() {
   async function sendCodes(): Promise<SentCodes | null> {
     const clean = validate();
     if (!clean) return null;
-    const contact = await sendCode({ purpose: "org_contact", phone: clean.responsiblePhone! });
+    const targets: CodeTarget[] = [{ purpose: "org_contact", phone: clean.responsiblePhone! }];
     const payoutNumber = separatePayoutNumber(clean);
-    const payout = payoutNumber
-      ? await sendCode({ purpose: "payout_number", phone: payoutNumber })
-      : null;
+    if (payoutNumber) targets.push({ purpose: "payout_number", phone: payoutNumber });
+    const [contact, payout] = await sendMissingCodes(targets, codeRound.current, sendCode);
     return { contact: contact.to, payout: payout?.to };
   }
 

@@ -33,7 +33,7 @@ import { adjustBloodReach, reachOf } from "./lib/bloodReach";
 import { appError } from "./lib/errors";
 import { requireRole } from "./lib/guards";
 import { hitRateLimit } from "./lib/rateLimit";
-import { notifyUser, scheduleSms, type SmsMessage } from "./notify";
+import { notifyUser, scheduleSms, SMS_PRIORITY, type SmsMessage } from "./notify";
 import { bloodAlertLevelV, bloodTypeV } from "./validators";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -377,7 +377,7 @@ export const fanOutAlert = internalMutation({
         });
       }
     }
-    await scheduleSms(ctx, sms);
+    await scheduleSms(ctx, sms, { priority: SMS_PRIORITY[alert.level], alertId });
     await ctx.db.patch(alertId, { notifiedCount: (alert.notifiedCount ?? 0) + notified });
 
     if (!result.isDone) {

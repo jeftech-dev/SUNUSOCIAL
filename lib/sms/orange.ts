@@ -15,7 +15,8 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const TOKEN_MARGIN_MS = 60_000;
 /** Waits before the second and third tries, for the statuses below only. */
 const RETRY_DELAYS_MS = [1_000, 3_000];
-const RETRYABLE = new Set([429, 503, 504]);
+/** A 504 on a send is left out: the gateway gave up waiting, so the SMS may have gone out. */
+const RETRYABLE = { token: new Set([429, 503, 504]), send: new Set([429, 503]) };
 const EXPIRED_TOKEN_CODE = "42";
 
 export interface OrangeOptions {
@@ -94,7 +95,7 @@ export function createOrangeProvider(options: OrangeOptions): SmsProvider {
   async function request(step: "token" | "send", url: string, init: RequestInit): Promise<Answer> {
     let answer = await once(step, url, init);
     for (const delay of RETRY_DELAYS_MS) {
-      if (!RETRYABLE.has(answer.status)) break;
+      if (!RETRYABLE[step].has(answer.status)) break;
       await sleep(delay);
       answer = await once(step, url, init);
     }
