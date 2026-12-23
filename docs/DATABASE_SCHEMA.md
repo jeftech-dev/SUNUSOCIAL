@@ -220,7 +220,11 @@ Every outgoing transfer (structure releases and donor refunds), processed **one 
 | `createdAt` / `completedAt` | number | | |
 | `claimedAt` | number | optional | When the worker last took the row |
 | `lastCheckAt` / `lastCheckVerdict` | number / string | optional | Last check with NabooPay: `paid`\|`pending`\|`not_paid`\|`unproven`\|`unreadable` |
-| `unresolvedAlertAt` | number | optional | The moderators were told that the outcome stays unknown |
+| `unresolvedAlertAt` | number | optional | The moderators were told that nobody can conclude about it |
+| `unreadableSince` | number | optional | Since when NabooPay cannot be read about it |
+| `notBefore` | number | optional | A queued retry waits until then |
+| `following` / `followUntil` | true / number | optional | Settled, but its other attempts are still checked (30 days) |
+| `strayOrderId` | string | optional | An unexplained paid order already reported |
 
 ### payoutAttempts
 One row per request sent to NabooPay, never deleted (DT-4). Payouts older than this table get a `legacy` row the first time they are checked or retried.
@@ -233,6 +237,7 @@ One row per request sent to NabooPay, never deleted (DT-4). Payouts older than t
 | `startedAt` / `endedAt` | number | | |
 | `outcome` | string | `sending`\|`completed`\|`pending`\|`failed`\|`refused`\|`conflict`\|`unknown`\|`not_paid` | `refused`: 400, 401, 403 or 429. `not_paid`: confirmed by NabooPay support |
 | `orderId` | string | optional | NabooPay `order_id` |
+| `checkedAt` | number | optional | When NabooPay was asked for the recorded outcome |
 | `error`, `legacy`, `supportReference` | | optional | |
 
 ### extensionRequests
@@ -406,6 +411,8 @@ CREATE INDEX by_late_refund            ON donations (lateRefundFlaggedAt); -- la
 CREATE INDEX by_status                 ON refundRequests (status);
 CREATE INDEX by_donation               ON refundRequests (donationId);
 CREATE INDEX by_status_created         ON payouts (status, createdAt);     -- worker + reconciliation
+CREATE INDEX by_status_checked         ON payouts (status, lastCheckAt);    -- cron: checked longest ago first
+CREATE INDEX by_following_checked      ON payouts (following, lastCheckAt);
 CREATE INDEX by_payout                 ON payoutAttempts (payoutId, number);
 CREATE INDEX by_order                  ON payoutAttempts (orderId);        -- which NabooPay orders are ours
 CREATE INDEX by_phone                  ON payoutAttempts (phone);          -- identical payouts to one number

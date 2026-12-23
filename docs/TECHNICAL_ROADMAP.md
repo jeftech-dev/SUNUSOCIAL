@@ -189,7 +189,7 @@ export const releaseDue: InternalMutation<{}, { scheduled: number }>;           
 // convex/payoutReview.ts — moderator only (rules: DT-4, lib/payoutEvidence.ts)
 export const list: Query<{}, PayoutReviewList>;
 export const recheck: Action<{ payoutId: Id<"payouts"> }, { verdict: PayoutVerdict }>;          // never sends money
-export const retry: Action<{ payoutId: Id<"payouts">; reason: string }, { retried: boolean; verdict: PayoutVerdict }>;
+export const retry: Action<{ payoutId: Id<"payouts">; reason: string; target: string }, { retried: boolean; verdict: PayoutVerdict }>;
 // convex/payouts.ts — cron-driven single-flight worker (DT-4)
 export const enqueue: InternalMutation<{ kind: "release" | "refund"; targetId: string; amount: number; method: Method; phone: string; name: string }, { payoutId: Id<"payouts"> }>;
 export const reconcile: InternalAction<{ payoutId: Id<"payouts"> }, { status: string }>;     // after timeout/5xx — never resend blindly

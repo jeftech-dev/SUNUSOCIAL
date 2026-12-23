@@ -149,12 +149,13 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 | Timeout, `5xx` or any answer that is not documented | **Never resend automatically.** Mark the payout `unknown`, then reconcile with `GET /payouts?recipient_phone=…`. An empty list proves nothing: the payout stays `unknown` and the moderators are alerted. *(Rev. 8: the reconciliation used to requeue a payout NabooPay did not list, which could pay twice.)* |
 | `400`, `401`, `403` or `429` | Nothing was created: mark it `failed` and alert the moderators |
 | `payout_status: pending` (amounts > 2,000,000 XOF go to NabooPay manual review) | Mark it `pending_review` and poll until it completes |
-| Insufficient balance | The worker checks `GET /accounts` (the `main` account) first. If the balance is short, it stops and alerts the moderators instead of failing halfway |
+| Insufficient balance | The worker checks `GET /accounts` (the `main` account) before sending (after verifying a retry, so that a payout found paid is settled whatever the balance). If the balance is short, it stops and alerts the moderators instead of failing halfway |
 
 - Every outcome is written to the audit log.
 - Each request sent to NabooPay has its own `payoutAttempts` row (number, wallet, time, outcome, order id), never deleted.
 - A release is sent to the structure's **currently approved** account, read when the money leaves, and waits in the queue while an account change is pending (DT-5). A refund keeps the number the donor proved.
 - A row left `sending` for 15 minutes (dead worker) becomes `unknown` if a request had started, and goes back to the queue otherwise.
+- The order id NabooPay gives is always kept, even when storing its answer fails.
 
 *Re-check and retry by a moderator (rev. 8, `/versements` on the moderation host, PARCOURS G10):*
 
@@ -168,12 +169,29 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 | NabooPay support confirmed it in writing | Yes, recorded with `payouts:settleFromSupport` (see `convex/admin.ts`) |
 | Empty or partial list, several candidates, timeout, `5xx`, `404`, `pending` | **No.** The retry is refused and the moderator is told to contact NabooPay support |
 
+*One decision for everybody (`assessAttempts` and `syncPayout`).* The worker, the cron, the moderators' actions and support's answer only write what they learnt on the attempts. The payout's status then follows from **all** the attempts together, in the same transaction:
+
+| The attempts, taken together | What happens to the payout |
+|---|---|
+| None yet | Stays `queued`; the worker may send |
+| One `completed` | `completed`, ledger settled once with that order. If another attempt is `pending` or `unknown`: alert. If a second one is `completed`: `payout.duplicate` and alert |
+| One `completed` while another request is on its way | Alert; settled when that request's answer is recorded, whatever it is |
+| One on its way (`sending`) | Stays `sending`; nobody else may conclude or send |
+| None paid, one `pending` | `pending_review`, checked every 10 minutes |
+| None paid or pending, one that proves nothing | `unknown`, checked every 10 minutes, never sent |
+| All proven unpaid | `failed` with an alert, even if the list is partial or holds an unexplained payout (that only blocks the retry). A queued retry may be sent if the checks below pass |
+
+- **The decision to send is taken in the transaction that records the new attempt**, from what is stored at that moment: every attempt proven unpaid, a `not_paid` check made after the worker took the row, the ledger still owing the amount, and no account change pending. `completed` is final, and an answer asked for earlier never overwrites a more recent one.
+- **What remains.** Between that transaction and NabooPay receiving the request (well under a second, plus the seconds since the worker's last check), NabooPay could still turn a `failed` order into a paid one. It has no idempotency key, so this cannot be prevented, only detected: every attempt is asked about at each check, even once one has paid, and a payout settled after several attempts is **followed for 30 days** (its other attempts are checked every hour). A second paid order, or an unexplained paid one, alerts the moderators once. If an attempt is still open after 30 days, they are alerted a last time.
+
 - On top of that, a retry is refused when the list holds any payout of the same amount to the same number that is not failed and that our records do not explain.
-- The proof is checked three times: from our records, with NabooPay when the moderator confirms, and with NabooPay again by the worker just before sending. If the first attempt turns out paid, the payout is settled without a new send.
+- The proof is checked three times: from our records, with NabooPay when the moderator confirms, and with NabooPay again by the worker just before sending. If the first attempt turns out paid, the payout is settled without a new send. When NabooPay cannot be read or the balance is short, the retry waits 5 minutes in the queue.
+- When the last check could not confirm that nothing was paid, "Relancer" is locked until a new "Vérifier" succeeds.
+- The screen shows the number each send used, and the target of the next one apart. The retry is refused if that target changed since it was displayed.
 - A retry waits 5 minutes after the last send, needs the ledger to still owe exactly that amount, and is refused while an account change is pending. A suspension does not block it, as it does not block a release.
 - Two moderators or a double click queue one retry (the status change is one transaction), and the single worker sends it once.
-- If a second NabooPay order ever turns out paid for one payout, the ledger is settled once and the moderators are alerted (`payout.duplicate`).
-- Moderators are alerted in the app (a "Versement à vérifier" message linking to `/versements`) when a payout fails, enters review, or stays unknown for 10 minutes. Checks are limited to 10 per minute per moderator and 20 overall.
+- **Support's answer** (`payouts:settleFromSupport`, CLI only) needs the payout's amount and the last 4 digits of the number, and NabooPay is asked first: it never overrides an order reported paid or pending. `paid` needs an order that NabooPay shows as `completed` for that amount and number, and that no other payout owns. If NabooPay cannot show the order, the answer is refused unless `unreadableOrder: true` is added. `not_paid` closes only the attempts sent to that number; if NabooPay later reports the order paid or pending, NabooPay wins.
+- Moderators are alerted in the app (a "Versement à vérifier" message linking to `/versements`) when a payout fails or enters review, and once when nobody can conclude about it for 10 minutes (outcome unknown, order not found, or NabooPay unreadable, including for a queued retry). Checks are limited to 10 per minute per moderator and 20 overall; the cron adds 15 per minute at most, the payouts checked longest ago first, which stays under NabooPay's 100 requests per minute.
 - NabooPay's documentation does not say that `failed` and `cancelled` are final, nor how soon a payout is listed. To be asked (`ARCHITECTURE.md` §3.4).
 
 *Two API keys, least privilege:*

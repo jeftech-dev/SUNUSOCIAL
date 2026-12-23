@@ -470,7 +470,7 @@ GAPS = {
            "Elle est clôturée sans versement ni preuve à fournir. La structure est prévenue et peut la recréer."),
     "G10": ("Versement échoué",
             "Numéro de versement invalide, NabooPay indisponible ou solde insuffisant.",
-            "Le versement passe « Échoué », le modérateur est alerté et la structure est invitée à vérifier son compte (changement de compte si besoin). Le modérateur relance le versement manuellement depuis le suivi (relance déjà en place, le message à la structure reste à décider)."),
+            "Le versement passe « Échoué », le modérateur est alerté et la structure est invitée à vérifier son compte (changement de compte si besoin). Le modérateur relance le versement manuellement depuis le suivi (relance déjà en place et bloquée tant qu'un doute existe, le message à la structure reste à décider)."),
     "G11": ("Suppression du compte donateur",
             "La loi sur les données personnelles donne au donateur le droit d'effacer ses données. Rien n'est prévu.",
             "Le compte est fermé et anonymisé (nom, téléphone et profil sang effacés). Les dons restent dans la comptabilité sans identité. Impossible tant qu'une demande de remboursement est en cours."),
