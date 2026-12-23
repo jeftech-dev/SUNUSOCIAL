@@ -414,6 +414,21 @@ A wrong or expired code is returned, not thrown, so the failed attempt is counte
 
 ---
 
+## Payout account
+
+### mutation `structures.requestPayoutChange`
+**Auth:** structure. One change at a time (`CONFLICT` while one is pending).
+```json
+{ "payout": { "method": "wave", "accountNumber": "77 123 45 67", "holderName": "Awa Diop" }, "otpCode": "482913" }
+// otpCode: a `payout_number` code sent with otp.send to the new number
+```
+Returns `{ "ok": true }`; the change waits for a moderator (DT-5). A wrong, expired or locked code is returned, not thrown, so the failed attempt is counted:
+```json
+{ "ok": false, "error": { "code": "OTP_INVALID", "message": "Code incorrect ou expiré." } }
+```
+
+---
+
 ## Proofs
 
 ### mutation `proofs.submit`

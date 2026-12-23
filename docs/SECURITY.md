@@ -44,7 +44,7 @@
 ## 2. Authentication & Authorization
 
 - **Donors:** phone + password. **The phone number is verified by SMS code at signup** (board decision) and donor activity is logged, so every donation is tied to a verified, traceable phone number. A donor must be logged in to donate; viewing causes is public (DB-19).
-- **Structures / Hospitals / Moderators:** professional email + password (**≥ 12 characters**) + **one-time code** on each login: 6 digits, hashed at rest, 10-min expiry, 5 attempts. Sent **by SMS** to the account's phone (DT-2); development uses a console provider that never sends.
+- **Structures / Hospitals / Moderators:** professional email + password (**≥ 12 characters**) + **one-time code** on each login: 6 digits, hashed at rest, 10-min expiry, 5 attempts. The attempts are counted in every flow that asks for a code, even when the request is refused (DT-2). Sent **by SMS** to the account's phone (DT-2); development uses a console provider that never sends.
 - **Moderator:** separate platform on its own subdomain (host-routed in middleware, host-scoped cookies), email + password + one-time code, **no role selector**, accounts created only via an internal CLI mutation (DT-20).
 - **Sessions:** Convex Auth (JWT + refresh tokens, keys `JWT_PRIVATE_KEY`/`JWKS` in Convex env). Role, MFA state and ownership are resolved server-side and never read from client input.
 - **Password reset:** SMS code for donors; single-use email link for organizations, followed by the SMS code at next login (DT-15). Reset requests never reveal whether an account exists; a reset ends all sessions.

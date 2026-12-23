@@ -252,7 +252,7 @@ export const requestEmailReset: Action<{ email: string }, { ok: true }>;  // org
 export const resetWithToken: Mutation<{ token: string; newPassword: string }, { ok: true }>;
 
 // convex/structures.ts
-export const requestPayoutChange: Mutation<{ payout?: { method: Method; accountNumber: string; holderName: string; otpCode: string } /* required unless type = hospital */ }, { ok: true }>; // → payoutPending, payouts blocked
+export const requestPayoutChange: Mutation<{ payout: { method: Method; accountNumber: string; holderName: string }; otpCode: string }, { ok: true } | { ok: false; error: ApiError }>; // a wrong code is returned so the attempt is counted (DT-2) // → payoutPending, payouts blocked
 
 // convex/lib/guards.ts (server helpers used inside functions)
 export async function requireRole(ctx: Ctx, ...roles: Role[]): Promise<AuthedUser>;   // also checks disabled and MFA for org/hospital/moderator; sessions ≤ 7 days via Convex Auth
