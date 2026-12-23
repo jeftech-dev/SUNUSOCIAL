@@ -3,7 +3,6 @@ import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 
 import { DAY_MS } from "../lib/config";
-import { computeFee } from "../lib/money";
 import type { CauseCardView, Role } from "../lib/types";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -381,7 +380,8 @@ describe("causes.get", () => {
       endCondition: { type: cause.endType, deadline: cause.deadline },
       organization: { verified: true, city: "Rufisque, Dakar" },
     });
-    expect(detail!.estimatedNet).toBe(computeFee(cause.goalAmount, "mock").net);
+    // The goal is net already: the fees must not be removed from it a second time.
+    expect(detail!.estimatedNet).toBe(cause.goalAmount);
     expect(detail!.similar.length).toBeGreaterThan(0);
     expect(detail!.similar.length).toBeLessThanOrEqual(3);
     expect(detail!.similar.map((s) => s.id)).not.toContain(cause._id);

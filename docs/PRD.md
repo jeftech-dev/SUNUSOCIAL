@@ -122,7 +122,7 @@ Twelve months from launch, SUNUSOCIAL is the place a Senegalese donor opens when
 ### 5.5 Organization Dashboard & Cause Management — P0
 **Description.** Stats (total received this month, active/pending causes, donations received); a list of causes each with a status timeline (Soumise → En modération → Approuvée/Refusée → Active → Clôturée); create/edit/withdraw; refusal reason displayed when refused.
 **Acceptance criteria**
-- [ ] Create-cause wizard captures banner, title, description, category, end condition (date **or** goal), a **mandatory deadline** (at most **30 days**), target amount, urgency, and shows the estimated net the structure will receive.
+- [ ] Create-cause wizard captures banner, title, description, category, end condition (date **or** goal), a **mandatory deadline** (at most **30 days**), target amount, urgency, and says that the target is the amount the structure receives, fees already taken from each gift.
 - [ ] A cause in moderation (no donations yet) can be withdrawn by the structure itself.
 - [ ] A structure can request a deadline extension with a reason; it applies only once a moderator approves it, and donors of the cause are notified.
 - [ ] A published cause cannot be deleted without moderator approval; the structure sends a motivated request.

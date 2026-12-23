@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DAY_MS } from "../lib/config";
+import { fr } from "../lib/strings.fr";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
@@ -333,8 +334,8 @@ describe("structures.requestPayoutChange + decidePayoutAccount", () => {
         method: "orange_money",
         accountNumber: NEW_NUMBER,
         holderName: "Awa Diop",
-        otpCode: lastSmsCode(NEW_NUMBER),
       },
+      otpCode: lastSmsCode(NEW_NUMBER),
     });
     let structure = await getStructure(t, s.structureId);
     expect(structure?.payoutPending?.accountNumber).toBe(NEW_NUMBER);
@@ -381,8 +382,8 @@ describe("structures.requestPayoutChange + decidePayoutAccount", () => {
         method: "orange_money",
         accountNumber: NEW_NUMBER,
         holderName: "Awa Diop",
-        otpCode: lastSmsCode(NEW_NUMBER),
       },
+      otpCode: lastSmsCode(NEW_NUMBER),
     });
     const SECOND = "+221760000004";
     await t.action(api.otp.send, { purpose: "payout_number", phone: SECOND });
@@ -392,8 +393,8 @@ describe("structures.requestPayoutChange + decidePayoutAccount", () => {
           method: "wave",
           accountNumber: SECOND,
           holderName: "Awa Diop",
-          otpCode: lastSmsCode(SECOND),
         },
+        otpCode: lastSmsCode(SECOND),
       }),
       "CONFLICT",
     );
@@ -401,21 +402,43 @@ describe("structures.requestPayoutChange + decidePayoutAccount", () => {
     expect((await getStructure(t, s.structureId))?.payoutPending?.accountNumber).toBe(NEW_NUMBER);
   });
 
-  it("rejects a wrong SMS code", async () => {
+  it("counts wrong SMS codes and locks the code after 5", async () => {
     const t = setup();
     const s = await structureCtx(t);
     await t.action(api.otp.send, { purpose: "payout_number", phone: NEW_NUMBER });
-    await expectAppError(
+    const code = lastSmsCode(NEW_NUMBER);
+    const attempt = (otpCode: string) =>
       s.client.mutation(api.structures.requestPayoutChange, {
-        payout: {
-          method: "wave",
-          accountNumber: NEW_NUMBER,
-          holderName: "Awa Diop",
-          otpCode: "000000",
-        },
-      }),
-      "OTP_INVALID",
-    );
+        payout: { method: "wave", accountNumber: NEW_NUMBER, holderName: "Awa Diop" },
+        otpCode,
+      });
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 4; i++) {
+      expect(await attempt(wrong)).toEqual({
+        ok: false,
+        error: { code: "OTP_INVALID", message: fr.errors.otpInvalid },
+      });
+    }
+    const locked = { ok: false, error: { code: "OTP_INVALID", message: fr.errors.otpLocked } };
+    expect(await attempt(wrong)).toEqual(locked);
+    expect(await attempt(wrong)).toEqual(locked);
+    // Even the right code is refused once locked, and nothing was recorded.
+    expect(await attempt(code)).toEqual(locked);
+    expect((await getStructure(t, s.structureId))?.payoutPending).toBeUndefined();
+  });
+
+  it("fails for a form opened before the code moved out of `payout`, instead of a false success", async () => {
+    const t = setup();
+    const s = await structureCtx(t);
+    const payout = {
+      method: "wave" as const,
+      accountNumber: NEW_NUMBER,
+      holderName: "Awa Diop",
+      otpCode: "000000",
+    };
+    await expect(
+      s.client.mutation(api.structures.requestPayoutChange, { payout } as never),
+    ).rejects.toThrow();
   });
 
   it("refuses a change and keeps the old account", async () => {
@@ -428,8 +451,8 @@ describe("structures.requestPayoutChange + decidePayoutAccount", () => {
         method: "orange_money",
         accountNumber: NEW_NUMBER,
         holderName: "Awa Diop",
-        otpCode: lastSmsCode(NEW_NUMBER),
       },
+      otpCode: lastSmsCode(NEW_NUMBER),
     });
     await mod.mutation(api.moderation.decidePayoutAccount, {
       structureId: s.structureId,
@@ -465,8 +488,8 @@ describe("moderation.queues (extensions + payout changes)", () => {
         method: "orange_money",
         accountNumber: NEW_NUMBER,
         holderName: "Awa Diop",
-        otpCode: lastSmsCode(NEW_NUMBER),
       },
+      otpCode: lastSmsCode(NEW_NUMBER),
     });
 
     const queues = await mod.query(api.moderation.queues, {});
@@ -492,8 +515,8 @@ describe("moderation.queues (extensions + payout changes)", () => {
         method: "orange_money",
         accountNumber: NEW_NUMBER,
         holderName: "Awa Diop",
-        otpCode: lastSmsCode(NEW_NUMBER),
       },
+      otpCode: lastSmsCode(NEW_NUMBER),
     });
     const queues = await mod.query(api.moderation.queues, {});
     expect(queues.payoutChanges.count).toBe(1);
@@ -515,8 +538,8 @@ describe("structures.myPayout", () => {
         method: "orange_money",
         accountNumber: NEW_NUMBER,
         holderName: "Awa Diop",
-        otpCode: lastSmsCode(NEW_NUMBER),
       },
+      otpCode: lastSmsCode(NEW_NUMBER),
     });
     const view = await s.client.query(api.structures.myPayout, {});
     expect(view?.pending).toEqual({
@@ -537,10 +560,10 @@ describe("structures.myPayout", () => {
 });
 
 describe("causes.estimateNet", () => {
-  it("returns the goal minus the estimated payment fees", async () => {
+  it("returns the goal itself, which already counts net amounts", async () => {
     const t = setup();
     const s = await structureCtx(t);
-    expect(await s.client.query(api.causes.estimateNet, { goalAmount: 100_000 })).toBe(95_000); // 3 % NabooPay + 2 % SUNUSOCIAL
+    expect(await s.client.query(api.causes.estimateNet, { goalAmount: 100_000 })).toBe(100_000);
   });
 
   it("is null for an amount that cannot be a goal", async () => {

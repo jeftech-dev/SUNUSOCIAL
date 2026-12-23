@@ -167,7 +167,7 @@ SCENARIOS = [
 
     # ------------------------------------------------------------------ C. Causes
     SC("S12", "Causes", "Créer une cause et la faire modérer", [
-        M("S", "S", "Bannière, titre, description, catégorie (Santé, Alimentation, Matériel), fin à une date ou à un objectif, date limite (30 jours max.), montant, urgence, avec le net estimé affiché", "Créer une cause"),
+        M("S", "S", "Bannière, titre, description, catégorie (Santé, Alimentation, Matériel), fin à une date ou à un objectif, date limite (30 jours max.), montant, urgence, le montant étant celui que la structure recevra, frais déjà retirés", "Créer une cause"),
         M("S", "Y", "Soumet la cause", "Soumettre"),
         M("Y", "S", "Statut « En modération »"),
         M("Y", "M", "Nouvelle ligne dans « Causes à modérer », affichée comme les donateurs la verront"),

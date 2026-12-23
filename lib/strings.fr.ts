@@ -427,6 +427,13 @@ export const fr = {
       sentTo: (to: string) => `Un code à 6 chiffres a été envoyé par SMS au ${to}.`,
       sentToBoth: (contact: string, payout: string) =>
         `Deux codes à 6 chiffres ont été envoyés par SMS\u00a0: au ${contact} (téléphone du responsable) et au ${payout} (compte de réception des fonds).`,
+      sentShort: (to: string) => `Code envoyé au ${to}.`,
+      notSentLogin:
+        "Votre demande de code n'a pas abouti. Si vous avez déjà reçu un code pour cette connexion, essayez-le\u00a0: un code expire au plus tard 10 minutes après son envoi.",
+      notResent:
+        "Votre demande de code n'a pas abouti. Si vous en avez déjà reçu un, essayez le dernier\u00a0: un code expire au plus tard 10 minutes après son envoi.",
+      notResentBoth:
+        "Tous les codes n'ont pas pu être renvoyés. Essayez le dernier code reçu sur chaque numéro\u00a0: un code expire au plus tard 10 minutes après son envoi.",
       contactCode: "Code reçu sur le téléphone du responsable",
       payoutCode: "Code reçu sur le numéro du compte",
       verify: "Vérifier le code et continuer",
@@ -697,8 +704,8 @@ export const fr = {
     daysLeft: (days: number) =>
       days <= 0 ? "Dernier jour" : days === 1 ? "Plus qu'un jour" : `Plus que ${days} jours`,
     closed: "Cette cause est clôturée. Merci à tous les donateurs\u00a0!",
-    estimatedNet: (net: string) =>
-      `Si l'objectif est atteint, la structure recevra environ ${net} après les frais de paiement.`,
+    netAmounts:
+      "L'objectif et le montant collecté correspondent à ce que la structure reçoit\u00a0: les frais sont déjà retirés de chaque don.",
     fundsRule: "RÈGLE VALIDÉE",
     fundsNote:
       "Les dons sont conservés par NabooPay puis versés à la structure à la fin de la cause\u00a0: à l'objectif ou à la date limite, au premier des deux.",
@@ -792,7 +799,6 @@ export const fr = {
     refundPhoneHint: "Par défaut, votre numéro vérifié. Un autre numéro se confirme par SMS.",
     refundSendCode: "Recevoir un code",
     refundCodeLabel: "Code reçu par SMS sur ce numéro",
-    refundCodeSent: (to: string) => `Code envoyé au ${to}.`,
     refundSubmit: "Envoyer la demande",
     refundHint: (net: string) =>
       `Tant que les fonds sont bloqués, vous pouvez être remboursé de ${net} (votre don moins les frais NabooPay).`,
@@ -1052,7 +1058,6 @@ export const fr = {
     numberLabel: "Nouveau numéro",
     holderLabel: "Nom du titulaire",
     sendCode: "Envoyer le code",
-    codeSent: (masked: string) => `Code envoyé au ${masked}.`,
     codeLabel: "Code reçu par SMS",
     submit: "Enregistrer le changement",
     submitted: "Changement envoyé. Un modérateur doit le valider avant qu'il prenne effet.",
@@ -1086,8 +1091,8 @@ export const fr = {
       endTypeDate: "À une date limite",
       endTypeGoal: "À l'objectif atteint (ou à la date limite)",
       goalAmount: "Objectif en FCFA",
-      estimatedNet: (net: string) =>
-        `Si l'objectif est atteint, vous recevrez environ ${net} après les frais de paiement.`,
+      goalHint:
+        "Indiquez le montant que vous voulez recevoir\u00a0: les frais sont retirés de chaque don avant qu'il soit compté. À la fin de la cause, vous recevez le montant collecté, même s'il est inférieur ou supérieur à l'objectif.",
       deadline: "Date limite",
       deadlineHint: (maxDays: number) => `Au plus ${maxDays} jours après aujourd'hui.`,
       urgency: "Marquer comme urgent",

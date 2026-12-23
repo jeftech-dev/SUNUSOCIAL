@@ -150,7 +150,7 @@ sequenceDiagram
   end
   rect rgba(128, 128, 128, 0.08)
   Note over D,H: S12 · Créer une cause et la faire modérer
-  S->>S: ▶ Créer une cause · Bannière, titre,<br/>description, catégorie (Santé, Alimentation,<br/>Matériel), fin à une date ou à un objectif,<br/>date limite (30 jours max.), montant, urgence,<br/>avec le net estimé affiché
+  S->>S: ▶ Créer une cause · Bannière, titre,<br/>description, catégorie (Santé, Alimentation,<br/>Matériel), fin à une date ou à un objectif,<br/>date limite (30 jours max.), montant, urgence,<br/>le montant étant celui que la structure<br/>recevra, frais déjà retirés
   S->>Y: ▶ Soumettre · Soumet la cause
   Y->>S: Statut « En modération »
   Y->>M: Nouvelle ligne dans « Causes à modérer »,<br/>affichée comme les donateurs la verront
@@ -526,7 +526,7 @@ Chaque bouton du produit, qui le voit, et le scénario du schéma où ses consé
 | Valider | Modérateur | Valide l'agrément | S10 |
 | Valider la preuve | Modérateur | Valide | S24 |
 | Vérifier | Modérateur | Demande à NabooPay l'état réel du versement, sans envoyer d'argent | S22 |
-| Créer une cause | Structure | Bannière, titre, description, catégorie (Santé, Alimentation, Matériel), fin à une date ou à un objectif, date limite (30 jours max.), montant, urgence, avec le net estimé affiché | S12 |
+| Créer une cause | Structure | Bannière, titre, description, catégorie (Santé, Alimentation, Matériel), fin à une date ou à un objectif, date limite (30 jours max.), montant, urgence, le montant étant celui que la structure recevra, frais déjà retirés | S12 |
 | Demander un délai | Structure | Choisit une nouvelle date et explique pourquoi | S25 |
 | Envoyer la demande au modérateur | Structure | Envoie la demande | S16 |
 | Envoyer la demande au modérateur | Structure | Envoie la demande | S17 |

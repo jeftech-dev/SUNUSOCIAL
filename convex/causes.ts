@@ -7,7 +7,6 @@ import { v } from "convex/values";
 
 import { ALMOST_REACHED_PERCENT, endConditionOf, percentOf } from "../lib/causes";
 import { DAY_MS, loadConfig } from "../lib/config";
-import { computeFee } from "../lib/money";
 import { fr } from "../lib/strings.fr";
 import {
   CAUSE_FILTERS,
@@ -189,7 +188,6 @@ export const get = query({
       }
     }
 
-    const { paymentProvider, platformFeeRate } = loadConfig(process.env);
     return {
       id: cause._id,
       title: cause.title,
@@ -207,7 +205,7 @@ export const get = query({
       percent: percentOf(cause.raised, cause.goalAmount),
       donorCount: cause.donorCount,
       endCondition: endConditionOf(cause),
-      estimatedNet: computeFee(cause.goalAmount, paymentProvider, platformFeeRate).net,
+      estimatedNet: cause.goalAmount,
       featured: cause.featuredAt !== undefined,
       status: cause.status,
       similar,
@@ -275,16 +273,16 @@ async function isWithdrawable(ctx: QueryCtx, cause: Doc<"causes">): Promise<bool
 }
 
 /**
- * What a structure would receive if the goal is reached (create-cause wizard, PRD): the goal minus
- * the estimated payment fees, with the same rates as the cause page. `null` for an unusable amount.
+ * What a structure receives if the goal is reached: the goal itself, which counts net amounts
+ * (DT-6). `null` for an unusable amount.
+ * @deprecated No screen calls it. Kept so that wizards opened before this version keep working.
  */
 export const estimateNet = query({
   args: { goalAmount: v.number() },
   handler: async (ctx, { goalAmount }): Promise<number | null> => {
     await requireRole(ctx, "structure");
     if (!Number.isSafeInteger(goalAmount) || goalAmount < 1) return null;
-    const { paymentProvider, platformFeeRate } = loadConfig(process.env);
-    return computeFee(goalAmount, paymentProvider, platformFeeRate).net;
+    return goalAmount;
   },
 });
 

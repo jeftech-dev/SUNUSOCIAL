@@ -9,7 +9,11 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "lib", include: ["*.test.ts", "lib/**/*.test.ts"], environment: "node" },
+        test: {
+          name: "lib",
+          include: ["*.test.ts", "lib/**/*.test.ts", "components/**/*.test.ts"],
+          environment: "node",
+        },
       },
       {
         // Convex functions run in a V8 isolate: convex-test needs the edge runtime.
@@ -19,6 +23,8 @@ export default defineConfig({
           include: ["convex/**/*.test.ts"],
           environment: "edge-runtime",
           server: { deps: { inline: ["convex-test"] } },
+          // Password hashing (scrypt) takes over 5 s, the default, on a loaded machine.
+          testTimeout: 20_000,
         },
       },
     ],

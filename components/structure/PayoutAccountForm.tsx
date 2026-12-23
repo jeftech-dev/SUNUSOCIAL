@@ -1,10 +1,12 @@
 "use client";
 
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 
+import { NumberCodeNotice } from "@/components/forms/NumberCodeNotice";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
+import { useNumberCode } from "@/hooks/useNumberCode";
 import { toUiError } from "@/lib/errors";
 import { fr } from "@/lib/strings.fr";
 import { METHODS, type Method } from "@/lib/types";
@@ -22,15 +24,14 @@ function accountLine(account: { method: Method; maskedNumber: string; holderName
  * The change lands in `payoutPending` and a moderator must approve it before it takes effect.
  */
 export function PayoutAccountForm() {
-  const sendCode = useAction(api.otp.send);
   const requestChange = useMutation(api.structures.requestPayoutChange);
   const payout = useQuery(api.structures.myPayout);
 
   const [method, setMethod] = useState<Method>("wave");
   const [number, setNumber] = useState("");
+  const { send: sendCode, status: codeStatus } = useNumberCode(number);
   const [holder, setHolder] = useState("");
   const [code, setCode] = useState("");
-  const [sent, setSent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -39,8 +40,7 @@ export function PayoutAccountForm() {
     setBusy(true);
     setError(null);
     try {
-      const res = await sendCode({ purpose: "payout_number", phone: number.trim() });
-      setSent(res.to);
+      await sendCode();
     } catch (e) {
       setError(toUiError(e).message);
     } finally {
@@ -52,14 +52,14 @@ export function PayoutAccountForm() {
     setBusy(true);
     setError(null);
     try {
-      await requestChange({
-        payout: {
-          method,
-          accountNumber: number.trim(),
-          holderName: holder.trim(),
-          otpCode: code.trim(),
-        },
+      const res = await requestChange({
+        payout: { method, accountNumber: number.trim(), holderName: holder.trim() },
+        otpCode: code.trim(),
       });
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
       setDone(true);
     } catch (e) {
       setError(toUiError(e).message);
@@ -129,7 +129,10 @@ export function PayoutAccountForm() {
               id="payout-number"
               value={number}
               inputMode="tel"
-              onChange={(e) => setNumber(e.target.value)}
+              onChange={(e) => {
+                setNumber(e.target.value);
+                setError(null);
+              }}
               className="w-full rounded-lg border-[1.5px] border-input bg-card p-2.5 text-sm"
             />
             <Button
@@ -141,9 +144,7 @@ export function PayoutAccountForm() {
               {fr.payoutChange.sendCode}
             </Button>
           </div>
-          {sent && (
-            <p className="text-xs text-brand-green-strong">{fr.payoutChange.codeSent(sent)}</p>
-          )}
+          <NumberCodeNotice status={codeStatus} />
 
           <label className="text-sm font-semibold" htmlFor="payout-holder">
             {fr.payoutChange.holderLabel}

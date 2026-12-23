@@ -205,7 +205,7 @@ A page can hold fewer items than asked when a structure stopped being verified; 
   "percent": 45,
   "donorCount": 23,
   "endCondition": { "type": "goal", "deadline": 1765756800000 },
-  "estimatedNet": 9700,        // goal minus the estimated fees — shown on the page
+  "estimatedNet": 10000,       // deprecated, equals `goal` (already net, DT-6); no longer shown
   "featured": false,
   "status": "active",          // active | closed
   "similar": [ { "id": "…", "title": "…", "raised": 55000, "goal": 55000, "percent": 100, "bannerUrl": "…" } ]  // ≤ 3, same category, listed
@@ -410,6 +410,21 @@ A wrong or expired code is returned, not thrown, so the failed attempt is counte
 **Response (error)**
 ```json
 { "error": { "code": "CONFLICT", "message": "Remboursement indisponible : les fonds ont déjà été versés.", "field": null } }
+```
+
+---
+
+## Payout account
+
+### mutation `structures.requestPayoutChange`
+**Auth:** structure. One change at a time (`CONFLICT` while one is pending).
+```json
+{ "payout": { "method": "wave", "accountNumber": "77 123 45 67", "holderName": "Awa Diop" }, "otpCode": "482913" }
+// otpCode: a `payout_number` code sent with otp.send to the new number
+```
+Returns `{ "ok": true }`; the change waits for a moderator (DT-5). A wrong, expired or locked code is returned, not thrown, so the failed attempt is counted:
+```json
+{ "ok": false, "error": { "code": "OTP_INVALID", "message": "Code incorrect ou expiré." } }
 ```
 
 ---
