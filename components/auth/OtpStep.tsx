@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useCountdown } from "@/hooks/useCountdown";
 import { codeNotice } from "@/lib/codeNotice";
 import { toUiError } from "@/lib/errors";
+import { createSingleFlight } from "@/lib/singleFlight";
 import { fr } from "@/lib/strings.fr";
 import { isOtpFormat } from "@/lib/validation";
 
@@ -46,6 +47,8 @@ export function OtpStep({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [refused, setRefused] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [singleFlight] = useState(createSingleFlight);
   const [resendAt, setResendAt] = useState(() => (to === null ? 0 : Date.now() + RESEND_DELAY_MS));
   const wait = useCountdown(resendAt);
 
@@ -66,6 +69,7 @@ export function OtpStep({
 
   async function resend() {
     setError(null);
+    setResending(true);
     try {
       await onResend();
       setRefused(false);
@@ -75,6 +79,8 @@ export function OtpStep({
     } catch (e) {
       setRefused(true);
       setError(toUiError(e).message);
+    } finally {
+      setResending(false);
     }
   }
 
@@ -93,10 +99,15 @@ export function OtpStep({
         </Field>
       )}
       {children}
-      <Button type="submit" variant="cta" size="lg" disabled={pending}>
+      <Button type="submit" variant="cta" size="lg" disabled={pending || resending}>
         {pending ? fr.common.loading : submitLabel}
       </Button>
-      <Button type="button" variant="link" onClick={resend} disabled={wait > 0}>
+      <Button
+        type="button"
+        variant="link"
+        onClick={() => void singleFlight(resend)}
+        disabled={wait > 0 || pending || resending}
+      >
         {wait > 0 ? fr.auth.otp.resendIn(wait) : fr.auth.otp.resend}
       </Button>
     </form>

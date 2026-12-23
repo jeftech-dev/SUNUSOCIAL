@@ -1,12 +1,14 @@
 "use client";
 
-import { useAction, useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { DonorProofLink } from "@/components/donor/DonorProofLink";
+import { NumberCodeNotice } from "@/components/forms/NumberCodeNotice";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
+import { useNumberCode } from "@/hooks/useNumberCode";
 import { formatDate } from "@/lib/dates";
 import { toUiError } from "@/lib/errors";
 import { formatFCFA } from "@/lib/money";
@@ -165,13 +167,11 @@ function DonationRow({ donation }: { donation: DonationHistoryView }) {
  */
 function RefundRequest({ donation }: { donation: DonationHistoryView }) {
   const requestRefund = useMutation(api.donations.requestRefund);
-  const sendCode = useAction(api.otp.send);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [phone, setPhone] = useState("");
+  const { send: sendCode, status: codeStatus } = useNumberCode(phone);
   const [code, setCode] = useState("");
-  const [sent, setSent] = useState<string | null>(null);
-  const [refused, setRefused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -192,11 +192,8 @@ function RefundRequest({ donation }: { donation: DonationHistoryView }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await sendCode({ purpose: "payout_number", phone: phone.trim() });
-      setSent(res.to);
-      setRefused(false);
+      await sendCode();
     } catch (e) {
-      setRefused(true);
       setError(toUiError(e).message);
     } finally {
       setBusy(false);
@@ -246,7 +243,10 @@ function RefundRequest({ donation }: { donation: DonationHistoryView }) {
           value={phone}
           inputMode="tel"
           placeholder={fr.profile.refundPhoneHint}
-          onChange={(e) => setPhone(e.target.value)}
+          onChange={(e) => {
+            setPhone(e.target.value);
+            setError(null);
+          }}
           className="w-full rounded-lg border-[1.5px] border-input bg-card p-2.5 text-sm"
         />
         {phone.trim() && (
@@ -257,13 +257,7 @@ function RefundRequest({ donation }: { donation: DonationHistoryView }) {
       </div>
       {phone.trim() && (
         <>
-          {refused ? (
-            <p className="text-xs text-muted-foreground">{fr.auth.otp.notResent}</p>
-          ) : (
-            sent && (
-              <p className="text-xs text-brand-green-strong">{fr.profile.refundCodeSent(sent)}</p>
-            )
-          )}
+          <NumberCodeNotice status={codeStatus} />
           <label className="text-xs font-semibold" htmlFor={`refund-code-${donation.id}`}>
             {fr.profile.refundCodeLabel}
           </label>

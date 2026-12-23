@@ -427,12 +427,13 @@ export const fr = {
       sentTo: (to: string) => `Un code à 6 chiffres a été envoyé par SMS au ${to}.`,
       sentToBoth: (contact: string, payout: string) =>
         `Deux codes à 6 chiffres ont été envoyés par SMS\u00a0: au ${contact} (téléphone du responsable) et au ${payout} (compte de réception des fonds).`,
+      sentShort: (to: string) => `Code envoyé au ${to}.`,
       notSentLogin:
-        "Votre demande de code n'a pas abouti. Si vous avez déjà reçu un code pour cette connexion, il reste valable 10 minutes après son envoi.",
+        "Votre demande de code n'a pas abouti. Si vous avez déjà reçu un code pour cette connexion, essayez-le\u00a0: un code expire au plus tard 10 minutes après son envoi.",
       notResent:
-        "Votre demande de code n'a pas abouti. Si vous en avez déjà reçu un, le dernier reste valable 10 minutes après son envoi.",
+        "Votre demande de code n'a pas abouti. Si vous en avez déjà reçu un, essayez le dernier\u00a0: un code expire au plus tard 10 minutes après son envoi.",
       notResentBoth:
-        "Tous les codes n'ont pas pu être renvoyés. Saisissez le dernier code reçu sur chaque numéro, valable 10 minutes après son envoi, ou réessayez.",
+        "Tous les codes n'ont pas pu être renvoyés. Essayez le dernier code reçu sur chaque numéro\u00a0: un code expire au plus tard 10 minutes après son envoi.",
       contactCode: "Code reçu sur le téléphone du responsable",
       payoutCode: "Code reçu sur le numéro du compte",
       verify: "Vérifier le code et continuer",
@@ -798,7 +799,6 @@ export const fr = {
     refundPhoneHint: "Par défaut, votre numéro vérifié. Un autre numéro se confirme par SMS.",
     refundSendCode: "Recevoir un code",
     refundCodeLabel: "Code reçu par SMS sur ce numéro",
-    refundCodeSent: (to: string) => `Code envoyé au ${to}.`,
     refundSubmit: "Envoyer la demande",
     refundHint: (net: string) =>
       `Tant que les fonds sont bloqués, vous pouvez être remboursé de ${net} (votre don moins les frais NabooPay).`,
@@ -1058,7 +1058,6 @@ export const fr = {
     numberLabel: "Nouveau numéro",
     holderLabel: "Nom du titulaire",
     sendCode: "Envoyer le code",
-    codeSent: (masked: string) => `Code envoyé au ${masked}.`,
     codeLabel: "Code reçu par SMS",
     submit: "Enregistrer le changement",
     submitted: "Changement envoyé. Un modérateur doit le valider avant qu'il prenne effet.",

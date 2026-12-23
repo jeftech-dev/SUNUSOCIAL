@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { codeNotice } from "@/lib/codeNotice";
+import { codeNotice, numberCodeStatus } from "@/lib/codeNotice";
 import { fr } from "@/lib/strings.fr";
 
 import { OtpStep } from "./OtpStep";
@@ -43,7 +43,17 @@ describe("codeNotice", () => {
     expect(codeNotice({ to: TO, refused: false })).toBe(fr.auth.otp.sentTo(TO));
     const refused = codeNotice({ to: TO, refused: true });
     expect(refused).not.toContain("envoyé par SMS");
-    expect(refused).toContain("10 minutes");
+    expect(refused).toContain("essayez le dernier");
+  });
+
+  it("never promises that an earlier code still works: it may be locked", () => {
+    for (const text of [
+      codeNotice({ to: null, refused: true }),
+      codeNotice({ to: TO, refused: true }),
+      codeNotice({ to: TO, second: PAYOUT, refused: true }),
+    ]) {
+      expect(text).not.toMatch(/valable|valide/);
+    }
   });
 
   it("does not say which of two codes was missed: either may have gone out", () => {
@@ -51,5 +61,26 @@ describe("codeNotice", () => {
     const refused = codeNotice({ to: TO, second: PAYOUT, refused: true });
     expect(refused).not.toContain("ont été envoyés");
     expect(refused).toContain("chaque numéro");
+  });
+});
+
+describe("numberCodeStatus", () => {
+  const A = "77 123 45 67";
+  const B = "78 123 45 67";
+  const sent = { phone: A, to: TO };
+
+  it("says nothing about a code sent to another number", () => {
+    expect(numberCodeStatus(B, { sent, refused: null })).toBeNull();
+    expect(numberCodeStatus(B, { sent, refused: B })).toBeNull();
+  });
+
+  it("follows the number, however it is typed", () => {
+    expect(numberCodeStatus("+221771234567", { sent, refused: null })).toEqual({
+      to: TO,
+      refused: false,
+    });
+    expect(numberCodeStatus(A, { sent, refused: "771234567" })).toEqual({ to: TO, refused: true });
+    // A refusal for B leaves what is known about A.
+    expect(numberCodeStatus(A, { sent, refused: B })).toEqual({ to: TO, refused: false });
   });
 });
