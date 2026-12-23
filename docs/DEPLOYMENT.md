@@ -120,7 +120,7 @@ Use your normal login here, not a deploy key: `echo ${CONVEX_DEPLOY_KEY:+set}` m
    ```bash
    read -rs CONVEX_DEPLOY_KEY
    export CONVEX_DEPLOY_KEY
-   echo "${CONVEX_DEPLOY_KEY%%|*}"      # must print prod:<PROD>, and nothing secret
+   case "$CONVEX_DEPLOY_KEY" in prod:*"|"*) echo "${CONVEX_DEPLOY_KEY%%|*}";; *) echo "Not a production deploy key";; esac
    ```
 
    Windows PowerShell:
@@ -128,8 +128,10 @@ Use your normal login here, not a deploy key: `echo ${CONVEX_DEPLOY_KEY:+set}` m
    ```powershell
    $secret = Read-Host "Deploy key" -AsSecureString
    $env:CONVEX_DEPLOY_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
-   $env:CONVEX_DEPLOY_KEY.Split("|")[0]      # must print prod:<PROD>, and nothing secret
+   if ($env:CONVEX_DEPLOY_KEY -like "prod:*|*") { $env:CONVEX_DEPLOY_KEY.Split("|")[0] } else { "Not a production deploy key" }
    ```
+
+   The last line must print `prod:<PROD>`; it never shows the secret part. If it prints "Not a production deploy key" or another name, remove the key as in step 5, then paste the right one.
 
 3. Try it without changing anything: `npx convex deploy --dry-run`. Under "Deploying code to deployment:", it must show `Production`, the client's team and project, and the address of `<PROD>`. It then says "Would have deployed Convex functions to" that address. If anything differs, go to step 5 and stop.
 4. `npx convex deploy`. It shows the same target and starts at once: it never asks you to confirm the target. It only stops to ask about slow or destructive index and schema changes; if it does, answer no and ask the technical team.
@@ -143,7 +145,7 @@ Use your normal login here, not a deploy key: `echo ${CONVEX_DEPLOY_KEY:+set}` m
    Remove-Item Env:CONVEX_DEPLOY_KEY; Remove-Variable secret
    ```
 
-6. Back to the normal login: `npx convex data --deployment <PROD>` lists the tables. `npx convex logs --deployment <PROD> --history 50` shows the scheduled jobs without errors. It keeps following the logs until Ctrl+C.
+6. Back to the normal login: `npx convex data --deployment <PROD>` lists the tables. `npx convex logs --deployment <PROD> --history 50 --success` shows the scheduled jobs; without `--success`, runs that went well are not listed. A healthy result has a "Function executed" line for `payouts:drainNext` about every 30 seconds, and no error. It keeps following the logs until Ctrl+C.
 7. The webhook refuses an unsigned call: `curl -i -X POST https://<PROD>…convex.site/payments/naboopay/webhook -d '{}'` answers `401`.
 
 Delete the key in the dashboard when the release is finished, and create a new one for the next release.
@@ -273,7 +275,7 @@ Read from the code on 2026-12-23. "Convex" is set with `npx convex env set`, "Ve
 2. Take a backup: `npx convex export --deployment <PROD> --include-file-storage --path <existing folder outside the repository>`. It holds personal and health data: store it encrypted and delete it when it is no longer needed.
 3. Clean checkout (section 4), then look at the payouts (section 6).
 4. Deploy Convex with a deploy key (all of 4.4, dry run and removal of the key included), then the main site, then the moderation site (4.5).
-5. Check the public pages, one login on each site, `/versements`, and the logs for ten minutes.
+5. Check the public pages, one login on each site, `/versements`, and the logs for ten minutes (command in 4.4, step 6).
 
 ## 8. Rolling back
 
