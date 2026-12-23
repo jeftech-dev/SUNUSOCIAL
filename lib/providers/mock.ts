@@ -36,7 +36,12 @@ function mockPayoutEnv(env: Record<string, string | undefined> = process.env) {
     mode: env.MOCK_PAYOUT_MODE ?? "ok",
     balance: Number(env.MOCK_PAYOUT_BALANCE ?? MOCK_DEFAULT_BALANCE),
     /**
-     * What getPayout reports, or `error` for a 503. By default a payout sent in `failed` mode reads
+     * What getPayout reports for given orders, before MOCK_PAYOUT_GET_STATUS: "id1=completed,id2=missing".
+     * An amount and a number can follow the status: "id1=completed:5000:+221770000001".
+     */
+    orders: env.MOCK_PAYOUT_ORDERS,
+    /**
+     * What getPayout reports, `error` for a 503 or `missing` for a 404. By default a payout sent in `failed` mode reads
      * as failed and any other as completed.
      */
     getStatus: env.MOCK_PAYOUT_GET_STATUS,
@@ -117,8 +122,13 @@ export function createMockProvider(options: {
     },
 
     async getPayout(orderId): Promise<PayoutInfo> {
-      const { getStatus } = mockPayoutEnv();
+      const env = mockPayoutEnv();
+      const known = env.orders?.split(",").find((entry) => entry.startsWith(`${orderId}=`));
+      const [getStatus, amount, phone] = known
+        ? known.slice(orderId.length + 1).split(":")
+        : [env.getStatus];
       if (getStatus === "error") throw new PaymentProviderError("mock: cannot read payout", 503);
+      if (getStatus === "missing") throw new PaymentProviderError("mock: payout not found", 404);
       const status =
         getStatus === "pending" ||
         getStatus === "completed" ||
@@ -128,7 +138,7 @@ export function createMockProvider(options: {
           : orderId.startsWith(FAILED_ORDER_PREFIX)
             ? "failed"
             : "completed";
-      return { status };
+      return { status, amount: amount ? Number(amount) : undefined, phone };
     },
 
     async listPayouts({ recipientPhone }): Promise<PayoutList> {

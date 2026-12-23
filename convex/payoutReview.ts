@@ -20,10 +20,18 @@ import {
 import { appError } from "./lib/errors";
 import { requireRole } from "./lib/guards";
 import { hitRateLimit } from "./lib/rateLimit";
-import { checkPayout, currentRecipient, requeueForRetry, retryBlocker } from "./payouts";
+import {
+  attemptHistory,
+  checkPayout,
+  currentRecipient,
+  requeueForRetry,
+  retryBlocker,
+} from "./payouts";
 
 /** Most payouts shown per status. */
 const MAX_ROWS = 50;
+/** `count` stops there. */
+const MAX_COUNT = 200;
 /** Each check costs a few NabooPay requests, and NabooPay allows 100 per minute and endpoint. */
 const CHECKS_PER_MODERATOR = { max: 10, windowMs: 60_000 };
 const CHECKS_OVERALL = { max: 20, windowMs: 60_000 };
@@ -32,11 +40,11 @@ const MAX_REASON = 500;
 /** Statuses a moderator can check. `queued` and `sending` belong to the worker. */
 const CHECKABLE: ReadonlySet<PayoutStatus> = new Set(["unknown", "pending_review", "failed"]);
 
-function byStatus(ctx: QueryCtx, status: PayoutStatus) {
+function byStatus(ctx: QueryCtx, status: PayoutStatus, max: number) {
   return ctx.db
     .query("payouts")
     .withIndex("by_status_created", (q) => q.eq("status", status))
-    .take(MAX_ROWS);
+    .take(max);
 }
 
 /** The cause a payout is about, and whether its structure is suspended (shown, not blocking). */
@@ -55,10 +63,7 @@ async function subjectOf(ctx: QueryCtx, payout: Doc<"payouts">) {
 }
 
 async function toItem(ctx: QueryCtx, payout: Doc<"payouts">): Promise<PayoutReviewItem> {
-  const attempts = await ctx.db
-    .query("payoutAttempts")
-    .withIndex("by_payout", (q) => q.eq("payoutId", payout._id))
-    .collect();
+  const attempts = await attemptHistory(ctx, payout);
   const to = await currentRecipient(ctx, payout);
   const blocker = await retryBlocker(ctx, payout);
   const lastStart = attempts.at(-1)?.startedAt;
@@ -67,10 +72,16 @@ async function toItem(ctx: QueryCtx, payout: Doc<"payouts">): Promise<PayoutRevi
     kind: payout.kind,
     status: payout.status,
     amount: payout.amount,
-    method: to.method,
-    phone: maskPhone(to.phone),
-    recipient: to.name,
-    recipientChanged: to.phone !== payout.phone || to.method !== payout.method,
+    method: payout.method,
+    phone: maskPhone(payout.phone),
+    recipient: payout.name,
+    target: {
+      method: to.method,
+      phone: maskPhone(to.phone),
+      recipient: to.name,
+      changed: to.phone !== payout.phone || to.method !== payout.method,
+      version: to.version,
+    },
     ...(await subjectOf(ctx, payout)),
     createdAt: payout.createdAt,
     orderId: payout.providerOrderId ?? null,
@@ -83,6 +94,8 @@ async function toItem(ctx: QueryCtx, payout: Doc<"payouts">): Promise<PayoutRevi
       at: a.startedAt,
       outcome: a.outcome,
       orderId: a.orderId ?? null,
+      method: a.method,
+      phone: maskPhone(a.phone),
     })),
     retryBlocker: blocker,
     // The client counts down with it: a query does not run again just because time passes.
@@ -95,17 +108,19 @@ export const list = query({
   args: {},
   handler: async (ctx): Promise<PayoutReviewList> => {
     await requireRole(ctx, "moderator");
-    const toReview = (
-      await Promise.all([
-        byStatus(ctx, "failed"),
-        byStatus(ctx, "unknown"),
-        byStatus(ctx, "pending_review"),
-      ])
-    ).flat();
-    const inQueue = (await Promise.all([byStatus(ctx, "sending"), byStatus(ctx, "queued")])).flat();
+    const read = async (statuses: PayoutStatus[]) => {
+      const pages = await Promise.all(statuses.map((s) => byStatus(ctx, s, MAX_ROWS + 1)));
+      return {
+        rows: pages.flatMap((page) => page.slice(0, MAX_ROWS)),
+        truncated: pages.some((page) => page.length > MAX_ROWS),
+      };
+    };
+    const toReview = await read(["failed", "unknown", "pending_review"]);
+    const inQueue = await read(["sending", "queued"]);
     return {
-      toReview: await Promise.all(toReview.map((p) => toItem(ctx, p))),
-      inQueue: await Promise.all(inQueue.map((p) => toItem(ctx, p))),
+      toReview: await Promise.all(toReview.rows.map((p) => toItem(ctx, p))),
+      inQueue: await Promise.all(inQueue.rows.map((p) => toItem(ctx, p))),
+      truncated: toReview.truncated || inQueue.truncated,
     };
   },
 });
@@ -116,18 +131,28 @@ export const count = query({
   handler: async (ctx): Promise<number> => {
     await requireRole(ctx, "moderator");
     const rows = await Promise.all([
-      byStatus(ctx, "failed"),
-      byStatus(ctx, "unknown"),
-      byStatus(ctx, "pending_review"),
+      byStatus(ctx, "failed", MAX_COUNT),
+      byStatus(ctx, "unknown", MAX_COUNT),
+      byStatus(ctx, "pending_review", MAX_COUNT),
     ]);
     return rows.reduce((sum, list) => sum + list.length, 0);
   },
 });
 
-/** Throws the French reason why a payout cannot be retried, if there is one. */
-async function assertRetryable(ctx: QueryCtx, payout: Doc<"payouts">): Promise<void> {
+/**
+ * Throws the French reason why a payout cannot be retried, if there is one. `target` is the version of
+ * the recipient the moderator saw: they must confirm again if it is no longer the one to be paid.
+ */
+async function assertRetryable(
+  ctx: QueryCtx,
+  payout: Doc<"payouts">,
+  target: string,
+): Promise<void> {
   const blocker = await retryBlocker(ctx, payout);
   if (blocker) throw appError("CONFLICT", fr.payoutReview.blockers[blocker]);
+  if ((await currentRecipient(ctx, payout)).version !== target) {
+    throw appError("CONFLICT", fr.payoutReview.targetOutdated);
+  }
 }
 
 function cleanReason(reason: string): string {
@@ -144,13 +169,16 @@ async function loadPayout(ctx: MutationCtx, payoutId: Id<"payouts">): Promise<Do
 
 /** Role, state and rate checks before NabooPay is called. Returns the moderator's id. */
 export const begin = internalMutation({
-  args: { payoutId: v.id("payouts"), retryReason: v.optional(v.string()) },
-  handler: async (ctx, { payoutId, retryReason }): Promise<Id<"users">> => {
+  args: {
+    payoutId: v.id("payouts"),
+    retry: v.optional(v.object({ reason: v.string(), target: v.string() })),
+  },
+  handler: async (ctx, { payoutId, retry }): Promise<Id<"users">> => {
     const { user } = await requireRole(ctx, "moderator");
     const payout = await loadPayout(ctx, payoutId);
-    if (retryReason !== undefined) {
-      cleanReason(retryReason);
-      await assertRetryable(ctx, payout);
+    if (retry) {
+      cleanReason(retry.reason);
+      await assertRetryable(ctx, payout, retry.target);
     } else if (!CHECKABLE.has(payout.status)) {
       throw appError("CONFLICT", fr.payoutReview.notCheckable);
     }
@@ -164,11 +192,11 @@ export const begin = internalMutation({
 
 /** Queues the retry. Everything is checked again here, in the transaction that queues it. */
 export const confirmRetry = internalMutation({
-  args: { payoutId: v.id("payouts"), reason: v.string() },
-  handler: async (ctx, { payoutId, reason }): Promise<void> => {
+  args: { payoutId: v.id("payouts"), reason: v.string(), target: v.string() },
+  handler: async (ctx, { payoutId, reason, target }): Promise<void> => {
     const { user } = await requireRole(ctx, "moderator");
     const payout = await loadPayout(ctx, payoutId);
-    await assertRetryable(ctx, payout);
+    await assertRetryable(ctx, payout, target);
     await requeueForRetry(ctx, payout, { actorId: user._id, reason: cleanReason(reason) });
   },
 });
@@ -188,18 +216,23 @@ export const recheck = action({
  * worker's queue. Any other verdict is recorded and returned without a retry.
  */
 export const retry = action({
-  args: { payoutId: v.id("payouts"), reason: v.string() },
+  args: {
+    payoutId: v.id("payouts"),
+    reason: v.string(),
+    /** `target.version` of the item the moderator confirmed. */
+    target: v.string(),
+  },
   handler: async (
     ctx,
-    { payoutId, reason },
+    { payoutId, reason, target },
   ): Promise<{ retried: boolean; verdict: PayoutVerdict }> => {
     const actorId = await ctx.runMutation(internal.payoutReview.begin, {
       payoutId,
-      retryReason: reason,
+      retry: { reason, target },
     });
     const { verdict } = await checkPayout(ctx, payoutId, "moderator", actorId);
     if (verdict !== "not_paid") return { retried: false, verdict };
-    await ctx.runMutation(internal.payoutReview.confirmRetry, { payoutId, reason });
+    await ctx.runMutation(internal.payoutReview.confirmRetry, { payoutId, reason, target });
     return { retried: true, verdict };
   },
 });

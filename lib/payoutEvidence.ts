@@ -53,6 +53,45 @@ export function isProvenUnpaid(attempt: Pick<AttemptFacts, "outcome" | "orderId"
   }
 }
 
+/**
+ * What all the attempts of a payout say together. Every decision about a payout (send, settle, wait,
+ * fail) starts from this one answer, computed from the stored attempts (DT-4, state table).
+ */
+export type PayoutAssessment =
+  /** Nothing ever left. */
+  | { state: "never_sent" }
+  /** `orderId` paid. `open`: another attempt can still pay (its order id, when known). */
+  | { state: "paid"; orderId: string; open: { orderId?: string } | null }
+  /** A request is on its way: only the worker that sent it may conclude. */
+  | { state: "in_flight" }
+  /** NabooPay still handles this order. */
+  | { state: "pending"; orderId: string }
+  /** At least one attempt may have paid, and nothing proves otherwise. */
+  | { state: "unresolved" }
+  /** Every attempt is proven unpaid. The only state, with `never_sent`, that allows a send. */
+  | { state: "unpaid" };
+
+export function assessAttempts(
+  attempts: readonly Pick<AttemptFacts, "outcome" | "orderId">[],
+): PayoutAssessment {
+  if (attempts.length === 0) return { state: "never_sent" };
+  const paid = attempts.find((a) => a.outcome === "completed" && a.orderId);
+  if (paid?.orderId) {
+    const open = attempts.find(
+      (a) => a !== paid && a.outcome !== "completed" && !isProvenUnpaid(a),
+    );
+    return {
+      state: "paid",
+      orderId: paid.orderId,
+      open: open ? { orderId: open.orderId } : null,
+    };
+  }
+  if (attempts.some((a) => a.outcome === "sending")) return { state: "in_flight" };
+  const pending = attempts.find((a) => a.outcome === "pending" && a.orderId);
+  if (pending?.orderId) return { state: "pending", orderId: pending.orderId };
+  return attempts.every(isProvenUnpaid) ? { state: "unpaid" } : { state: "unresolved" };
+}
+
 export const isDeadStatus = (status: string) => status === "failed" || status === "cancelled";
 
 /**

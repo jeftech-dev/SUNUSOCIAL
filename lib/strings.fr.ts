@@ -586,15 +586,18 @@ export const fr = {
       failed: "Échoué",
     } satisfies Record<PayoutStatus, string>,
     recipient: (name: string, method: string, phone: string) => `${name} · ${method} · ${phone}`,
-    recipientChanged:
-      "Le compte de réception de la structure a changé\u00a0: une relance ira sur le compte validé affiché ici.",
+    targetChanged: (target: string) =>
+      `Le compte de réception de la structure a changé\u00a0: le prochain envoi ira à ${target}.`,
+    truncated:
+      "Seuls les versements les plus anciens sont affichés. Les suivants apparaîtront ensuite.",
     suspended:
       "Structure suspendue. La suspension ne bloque pas le versement des fonds de cette cause.",
     createdAt: (date: string) => `Créé le ${date}`,
     reference: (orderId: string) => `Référence NabooPay\u00a0: ${orderId}`,
     attemptsTitle: (count: number) => `Historique des envois (${count})`,
-    attempt: (number: number, date: string, outcome: string) =>
-      `Envoi ${number}, ${date}\u00a0: ${outcome}`,
+    attempt: (number: number, date: string, wallet: string, outcome: string) =>
+      `Envoi ${number}, ${date}, ${wallet}\u00a0: ${outcome}`,
+    wallet: (method: string, phone: string) => `${method} ${phone}`,
     outcomes: {
       sending: "envoi en cours",
       completed: "payé",
@@ -634,12 +637,16 @@ export const fr = {
     confirmLabel: "Relancer le versement",
     reasonLabel: "Motif de la relance (conservé dans l'historique)",
     reasonRequired: "Indiquez le motif de la relance.",
+    targetOutdated:
+      "Le compte de réception a changé depuis l'affichage. Vérifiez le nouveau compte, puis relancez.",
     notFound: "Ce versement n'existe pas.",
     notCheckable: "Ce versement est déjà payé, en file d'attente ou en cours d'envoi.",
     blockers: {
       not_failed: "Seul un versement échoué peut être relancé. Son état a peut-être changé.",
       not_proven:
         "Rien ne prouve que ce versement n'a pas été payé\u00a0: il ne peut pas être relancé. Contactez le support NabooPay.",
+      not_confirmed:
+        "La dernière vérification n'a pas pu confirmer que rien n'a été payé. Vérifiez de nouveau, puis contactez le support NabooPay si le résultat reste le même.",
       too_soon: "Relance possible 5 minutes après le dernier envoi.",
       account_change_pending:
         "Un changement du compte de réception attend votre décision. Traitez-le avant de relancer.",
@@ -871,14 +878,24 @@ export const fr = {
     /** Detail of the alert sent to moderators when a paid order cannot be recorded (webhook). */
     paymentUnrecordedDetail: (orderId: string, expected: string, received: string) =>
       `paiement ${orderId} reçu mais non enregistré (attendu : ${expected}, reçu : ${received})`,
-    payoutFailedDetail: (payoutId: string, error: string) =>
-      `versement ${payoutId} échoué\u00a0: ${error}`,
+    payoutFailedDetail: (payoutId: string, reason: string) =>
+      `versement ${payoutId} échoué\u00a0: ${reason}`,
+    payoutFailedReasons: {
+      refused: "demande refusée par NabooPay",
+      provider: "NabooPay le signale comme échoué",
+      unproven: "impossible de confirmer qu'un envoi précédent n'a pas été payé",
+      not_owed: "les dons concernés ont changé",
+    },
+    payoutUnreadableDetail: (payoutId: string) =>
+      `versement ${payoutId} en attente, NabooPay ne répond pas à son sujet`,
     payoutUnresolvedDetail: (payoutId: string) =>
       `versement ${payoutId} au résultat inconnu, NabooPay ne permet pas de le confirmer`,
     payoutInReviewDetail: (payoutId: string) =>
       `versement ${payoutId} en vérification chez NabooPay`,
     payoutDuplicateDetail: (payoutId: string, orderId: string) =>
       `versement ${payoutId} peut-être payé deux fois (référence NabooPay ${orderId}), contactez NabooPay`,
+    payoutSecondOpenDetail: (payoutId: string, orderId: string | undefined) =>
+      `versement ${payoutId} payé, mais un autre envoi n'est pas terminé (référence NabooPay ${orderId ?? "inconnue"}) et pourrait payer une deuxième fois, contactez NabooPay`,
     payoutBalanceLowDetail: (balance: string, count: number) =>
       `solde insuffisant (${balance}) pour ${count} versement(s) en attente`,
     payoutBalanceDriftDetail: (balance: string) => `solde (${balance}) inférieur aux fonds dus`,

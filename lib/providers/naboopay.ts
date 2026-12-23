@@ -203,7 +203,12 @@ export function createNaboopayProvider(options: NaboopayOptions): PaymentProvide
       ) {
         throw new PaymentProviderError(`unexpected payout_status ${String(status)}`);
       }
-      return { status };
+      const phone = (data.recipient as { phone?: unknown } | null | undefined)?.phone;
+      return {
+        status,
+        amount: typeof data.amount === "number" ? data.amount : undefined,
+        phone: typeof phone === "string" ? phone : undefined,
+      };
     },
 
     async listPayouts({ recipientPhone, since }): Promise<PayoutList> {

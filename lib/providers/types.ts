@@ -80,6 +80,9 @@ export interface PayoutResult {
 
 export interface PayoutInfo {
   status: "pending" | "completed" | "failed" | "cancelled";
+  /** What the order really sent and to whom, when NabooPay says it. */
+  amount?: number;
+  phone?: string;
 }
 
 /** One payout as returned by `listPayouts`, used to reconcile an `unknown` outcome. */

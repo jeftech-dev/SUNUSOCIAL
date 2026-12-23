@@ -151,7 +151,12 @@ export type PayoutVerdict = (typeof PAYOUT_VERDICTS)[number];
 
 /** Why a payout cannot be retried now. */
 export type PayoutRetryBlocker =
-  "not_failed" | "not_proven" | "too_soon" | "account_change_pending" | "not_owed";
+  | "not_failed"
+  | "not_proven"
+  | "not_confirmed"
+  | "too_soon"
+  | "account_change_pending"
+  | "not_owed";
 
 /** Cause-deadline extensions and proof delays (DT-30). */
 export const EXTENSION_KINDS = ["cause_deadline", "proof_deadline"] as const;
@@ -206,17 +211,34 @@ export interface PayoutReviewItem {
   kind: PayoutKind;
   status: PayoutStatus;
   amount: number;
+  /** The wallet the last send used (or the one planned at creation, before any send). */
   method: Method;
   phone: string;
   recipient: string;
-  /** The structure's approved account changed since the payout was created: the new one is paid. */
-  recipientChanged: boolean;
+  /** Where the next send would go: the structure's currently approved account, or the donor. */
+  target: {
+    method: Method;
+    phone: string;
+    recipient: string;
+    /** Differs from the wallet above. */
+    changed: boolean;
+    /** Sent back by the retry, so that the server can refuse it when the target has changed. */
+    version: string;
+  };
   cause: string;
   structureSuspended: boolean;
   createdAt: number;
   orderId: string | null;
   lastCheck: { at: number; verdict: PayoutVerdict } | null;
-  attempts: { number: number; at: number; outcome: PayoutAttemptOutcome; orderId: string | null }[];
+  attempts: {
+    number: number;
+    at: number;
+    outcome: PayoutAttemptOutcome;
+    orderId: string | null;
+    /** The wallet this send used, number masked. */
+    method: Method;
+    phone: string;
+  }[];
   /** Null when the payout can be retried. */
   retryBlocker: PayoutRetryBlocker | null;
   /** When `too_soon` ends. */
@@ -226,6 +248,8 @@ export interface PayoutReviewItem {
 export interface PayoutReviewList {
   toReview: PayoutReviewItem[];
   inQueue: PayoutReviewItem[];
+  /** More payouts exist than the ones returned. */
+  truncated: boolean;
 }
 export type ExtensionRequest = Doc<"extensionRequests">;
 export type Notification = Doc<"notifications">;

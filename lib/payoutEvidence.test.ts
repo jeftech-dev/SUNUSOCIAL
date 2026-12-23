@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  assessAttempts,
   ATTEMPT_WINDOW_MS,
   type AttemptFacts,
   hasUnexplainedPayout,
@@ -84,4 +85,26 @@ describe("hasUnexplainedPayout", () => {
       false,
     );
   });
+});
+
+describe("assessAttempts", () => {
+  type Row = Parameters<typeof assessAttempts>[0][number];
+  const dead: Row = { outcome: "failed", orderId: "a" };
+  const refused: Row = { outcome: "refused" };
+  const paid: Row = { outcome: "completed", orderId: "b" };
+  const pending: Row = { outcome: "pending", orderId: "c" };
+  const unknown: Row = { outcome: "unknown" };
+  const sending: Row = { outcome: "sending" };
+
+  it.each<[string, Row[], ReturnType<typeof assessAttempts>]>([
+    ["nothing sent", [], { state: "never_sent" }],
+    ["all dead", [dead, refused], { state: "unpaid" }],
+    ["one unknown", [dead, unknown], { state: "unresolved" }],
+    ["a failure without order id", [{ outcome: "failed" }], { state: "unresolved" }],
+    ["one pending", [unknown, pending], { state: "pending", orderId: "c" }],
+    ["one in flight", [dead, sending], { state: "in_flight" }],
+    ["one paid", [dead, paid], { state: "paid", orderId: "b", open: null }],
+    ["paid and pending", [paid, pending], { state: "paid", orderId: "b", open: { orderId: "c" } }],
+    ["paid and unknown", [paid, unknown], { state: "paid", orderId: "b", open: {} }],
+  ])("%s", (_label, rows, expected) => expect(assessAttempts(rows)).toEqual(expected));
 });

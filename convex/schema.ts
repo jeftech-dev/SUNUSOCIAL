@@ -264,8 +264,20 @@ export default defineSchema({
     lastCheckVerdict: v.optional(payoutVerdictV),
     /** The moderators were told that an `unknown` outcome cannot be settled automatically. */
     unresolvedAlertAt: v.optional(v.number()),
+    /** Since when NabooPay cannot be read about this payout. Cleared by the next readable answer. */
+    unreadableSince: v.optional(v.number()),
+    /** The worker leaves a `queued` retry alone until then (NabooPay unreadable, balance short). */
+    notBefore: v.optional(v.number()),
+    /** Settled, but other attempts are still checked until `followUntil`: one could pay too. */
+    following: v.optional(v.literal(true)),
+    followUntil: v.optional(v.number()),
+    /** A payout no attempt explains, already reported as a possible second payment. */
+    strayOrderId: v.optional(v.string()),
   })
     .index("by_status_created", ["status", "createdAt"])
+    // The cron checks the rows it has not looked at for longest first, so none is starved.
+    .index("by_status_checked", ["status", "lastCheckAt"])
+    .index("by_following_checked", ["following", "lastCheckAt"])
     .index("by_order", ["providerOrderId"]),
 
   /** One row per payout request sent to NabooPay; never deleted (DT-4). */
@@ -284,7 +296,9 @@ export default defineSchema({
     error: v.optional(v.string()),
     /** Rebuilt from a payout older than this table: `startedAt` is the payout's creation date. */
     legacy: v.optional(v.boolean()),
-    /** NabooPay support's answer, for `not_paid`. */
+    /** When NabooPay was asked for the recorded outcome: an older answer never overwrites a newer one. */
+    checkedAt: v.optional(v.number()),
+    /** NabooPay support's answer, for `not_paid`, or `completed` settled with their order id. */
     supportReference: v.optional(v.string()),
   })
     .index("by_payout", ["payoutId", "number"])

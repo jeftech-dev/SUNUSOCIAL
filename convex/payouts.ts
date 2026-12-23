@@ -10,13 +10,18 @@
 //
 // Golden rule: after a timeout or 5xx we NEVER resend; we mark the row `unknown` and reconcile. A
 // second request only ever leaves after a moderator's retry (or a 409), and only when every earlier
-// one is proven unpaid: see `checkWithProvider` and lib/payoutEvidence.ts.
+// one is proven unpaid.
+//
+// How decisions are made: whatever is learnt (the worker's answers, checks, support) is first written
+// on the attempts; `syncPayout` then derives the row's status from all of them together
+// (`assessAttempts`), and `startAttempt` decides to send from that same stored state.
 
 import { type Infer, v } from "convex/values";
 
 import { DAY_MS, loadConfig } from "../lib/config";
 import { formatFCFA } from "../lib/money";
 import {
+  assessAttempts,
   type AttemptFacts,
   ATTEMPT_WINDOW_MS,
   CLOCK_SKEW_MS,
@@ -25,10 +30,16 @@ import {
   isProvenUnpaid,
   isRefusal,
   matchAttempt,
+  type PayoutAssessment,
   RETRY_DELAY_MS,
 } from "../lib/payoutEvidence";
 import { getPaymentProvider } from "../lib/providers";
-import { PaymentProviderError, type PayoutListItem } from "../lib/providers/types";
+import {
+  PaymentProviderError,
+  type PayoutInfo,
+  type PayoutList,
+  type PayoutResult,
+} from "../lib/providers/types";
 import { fr } from "../lib/strings.fr";
 import type {
   Method,
@@ -50,15 +61,25 @@ import {
 } from "./_generated/server";
 import { logAudit } from "./audit";
 import { notifyUser } from "./notify";
-import { methodV, payoutKindV, payoutStatusV, payoutVerdictV } from "./validators";
+import { methodV, payoutKindV, payoutVerdictV } from "./validators";
 
 /** Most payouts to drain in a single cron tick, to stay well under NabooPay's rate limit. */
 const DRAIN_BATCH = 10;
 /** 409 answers in a row before a payout is failed for manual handling. */
 const MAX_PAYOUT_ATTEMPTS = 5;
-/** Most `unknown` or `pending_review` payouts checked per cron run. */
-const CHECK_BATCH = 50;
-/** An `unknown` payout still unproven after this long is reported to the moderators, once. */
+/**
+ * Payouts checked per cron run: this many `unknown`, `pending_review` and settled-but-followed rows,
+ * the ones checked longest ago first, one every CHECK_SPACING_MS. That is 15 a minute, so with the
+ * moderators' 20 a minute NabooPay's 100 requests per minute and endpoint are never reached.
+ */
+const CHECK_BATCH = 35;
+const CHECK_SPACING_MS = 4_000;
+/** After a settlement, how long the payout's other attempts are still checked, and how often. */
+const FOLLOW_MS = 30 * DAY_MS;
+const FOLLOW_EVERY_MS = 60 * 60 * 1000;
+/** A retry that cannot be verified or funded now is not tried again before this delay. */
+const RETRY_BACKOFF_MS = 5 * 60 * 1000;
+/** A payout nobody can conclude about after this long is reported to the moderators, once. */
 const UNRESOLVED_ALERT_AFTER_MS = 10 * 60 * 1000;
 /** Longer than the 10 minutes an action can live: the worker that claimed the row is dead. */
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -341,15 +362,20 @@ async function ensureAttempts(ctx: MutationCtx, payout: Doc<"payouts">): Promise
   return await attemptsOf(ctx, payout._id);
 }
 
-/** Records the outcome of the request in flight, if there is one. */
-async function closeAttempt(
+/**
+ * Records the outcome of the request in flight. An answer that arrives after the row was declared
+ * `unknown` is still kept. Returns false when no attempt was waiting for it.
+ */
+async function recordOutcome(
   ctx: MutationCtx,
   payoutId: Id<"payouts">,
   result: { outcome: PayoutAttemptOutcome; orderId?: string; error?: string },
-): Promise<void> {
+): Promise<boolean> {
   const last = (await attemptsOf(ctx, payoutId)).at(-1);
-  if (last?.outcome !== "sending") return;
-  await ctx.db.patch(last._id, { ...result, endedAt: Date.now() });
+  const late = last?.outcome === "unknown" && !last.orderId && result.outcome !== "unknown";
+  if (!last || (last.outcome !== "sending" && !late)) return false;
+  await ctx.db.patch(last._id, { ...result, endedAt: Date.now(), checkedAt: Date.now() });
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -368,8 +394,15 @@ export async function currentRecipient(
   phone: string;
   name: string;
   changePending: boolean;
+  /** Changes whenever the target does. Shown to nobody: it only travels with the retry. */
+  version: string;
 }> {
-  const kept = { method: payout.method, phone: payout.phone, name: payout.name };
+  const kept = {
+    method: payout.method,
+    phone: payout.phone,
+    name: payout.name,
+    version: `${payout.method}:${maskPhone(payout.phone)}`,
+  };
   if (payout.kind !== "release") return { ...kept, changePending: false };
   const causeId = ctx.db.normalizeId("causes", payout.targetId);
   const cause = causeId && (await ctx.db.get(causeId));
@@ -380,7 +413,18 @@ export async function currentRecipient(
     phone: structure.payout.accountNumber,
     name: structure.payout.holderName,
     changePending: structure.payoutPending !== undefined,
+    version: `${structure.payout.method}:${maskPhone(structure.payout.accountNumber)}:${structure.payout.verifiedAt ?? 0}`,
   };
+}
+
+/** The history of a payout, including the attempt implied by a row older than the table. */
+export async function attemptHistory(
+  ctx: QueryCtx,
+  payout: Doc<"payouts">,
+): Promise<Omit<Attempt, "_id" | "_creationTime">[]> {
+  const stored = await attemptsOf(ctx, payout._id);
+  const legacy = stored.length === 0 ? legacyAttempt(payout) : null;
+  return legacy ? [legacy] : stored;
 }
 
 /** Whether the ledger still owes exactly this payout: same donations held, same net amount. */
@@ -409,10 +453,10 @@ export async function retryBlocker(
   payout: Doc<"payouts">,
 ): Promise<PayoutRetryBlocker | null> {
   if (payout.status !== "failed") return "not_failed";
-  const stored = await attemptsOf(ctx, payout._id);
-  const legacy = stored.length === 0 ? legacyAttempt(payout) : null;
-  const attempts = legacy ? [legacy] : stored;
-  if (attempts.length === 0 || !attempts.every(isProvenUnpaid)) return "not_proven";
+  const attempts = await attemptHistory(ctx, payout);
+  if (assessAttempts(attempts).state !== "unpaid") return "not_proven";
+  // Our records are fine, but NabooPay lists something we cannot explain, or not everything.
+  if (payout.lastCheckVerdict === "unproven") return "not_confirmed";
   if (!(await isStillOwed(ctx, payout))) return "not_owed";
   if ((await currentRecipient(ctx, payout)).changePending) return "account_change_pending";
   const lastStart = Math.max(...attempts.map((a) => (a.legacy ? 0 : a.startedAt)));
@@ -446,26 +490,39 @@ export const claimNext = internalMutation({
       .first();
     if (sending) return null;
     const skip = new Set(exclude ?? []);
-    const queued = await ctx.db
+    const queued = ctx.db
       .query("payouts")
-      .withIndex("by_status_created", (q) => q.eq("status", "queued"))
-      .take(DRAIN_BATCH + skip.size);
-    const next = queued.find((p) => !skip.has(p._id));
-    if (!next) return null;
-    const attempts = await ensureAttempts(ctx, next);
-    await ctx.db.patch(next._id, { status: "sending", claimedAt: Date.now() });
-    return {
-      payoutId: next._id,
-      kind: next.kind,
-      amount: next.amount,
-      mustVerify: attempts.some((a) => a.outcome !== "conflict"),
-    };
+      .withIndex("by_status_created", (q) => q.eq("status", "queued"));
+    for await (const next of queued) {
+      if (skip.has(next._id) || (next.notBefore ?? 0) > Date.now()) continue;
+      if ((await currentRecipient(ctx, next)).changePending) continue; // waits in the queue (DT-5)
+      const attempts = await ensureAttempts(ctx, next);
+      await ctx.db.patch(next._id, { status: "sending", claimedAt: Date.now() });
+      return {
+        payoutId: next._id,
+        kind: next.kind,
+        amount: next.amount,
+        mustVerify: attempts.some((a) => a.outcome !== "conflict"),
+      };
+    }
+    return null;
   },
 });
 
+/** Returns a claimed row to the queue; a retry waits a little, as each try asks NabooPay again. */
+async function backToQueue(ctx: MutationCtx, payout: Doc<"payouts">): Promise<void> {
+  const isRetry = (await attemptsOf(ctx, payout._id)).some((a) => a.outcome !== "conflict");
+  await ctx.db.patch(payout._id, {
+    status: "queued",
+    ...(isRetry ? { notBefore: Date.now() + RETRY_BACKOFF_MS } : {}),
+  });
+}
+
 /**
- * The last step before the money leaves: writes the attempt down and returns the recipient, or null
- * (row back in the queue) while the structure's payout account is being changed.
+ * The decision to send, and the last step before the money leaves. It is taken here, in the
+ * transaction that records the attempt, from what is stored at this very moment: whatever another
+ * check learnt since the worker's own check counts. Returns the recipient, or null when nothing may
+ * be sent (the row is then settled, stopped or back in the queue).
  */
 export const startAttempt = internalMutation({
   args: { payoutId: v.id("payouts") },
@@ -475,13 +532,31 @@ export const startAttempt = internalMutation({
   ): Promise<{ method: Method; phone: string; name: string } | null> => {
     const payout = await ctx.db.get(payoutId);
     if (!payout || payout.status !== "sending") return null;
-    const { changePending, ...to } = await currentRecipient(ctx, payout);
-    if (changePending) {
-      await ctx.db.patch(payoutId, { status: "queued" });
+    const attempts = await ensureAttempts(ctx, payout);
+    const { state } = assessAttempts(attempts);
+    if (state !== "unpaid" && state !== "never_sent") {
+      await syncPayout(ctx, payoutId);
       return null;
     }
-    const last = (await attemptsOf(ctx, payoutId)).at(-1);
-    if (last?.outcome === "sending") return null; // never two requests in flight for one payout
+    if (attempts.some((a) => a.outcome !== "conflict")) {
+      const verified =
+        payout.lastCheckVerdict === "not_paid" &&
+        (payout.lastCheckAt ?? 0) >= (payout.claimedAt ?? Infinity);
+      if (!verified) {
+        await backToQueue(ctx, payout);
+        return null;
+      }
+      if (!(await isStillOwed(ctx, payout))) {
+        await markFailed(ctx, payout, "not_owed", "the ledger no longer owes this amount");
+        return null;
+      }
+    }
+    const { changePending, method, phone, name } = await currentRecipient(ctx, payout);
+    if (changePending) {
+      await backToQueue(ctx, payout);
+      return null;
+    }
+    const to = { method, phone, name };
     if (to.phone !== payout.phone || to.method !== payout.method) {
       await logAudit(ctx, {
         action: "payout.recipient_updated",
@@ -493,7 +568,7 @@ export const startAttempt = internalMutation({
     await ctx.db.patch(payoutId, to);
     await ctx.db.insert("payoutAttempts", {
       payoutId,
-      number: (last?.number ?? 0) + 1,
+      number: (attempts.at(-1)?.number ?? 0) + 1,
       amount: payout.amount,
       method: to.method,
       phone: to.phone,
@@ -504,28 +579,55 @@ export const startAttempt = internalMutation({
   },
 });
 
-/** Marks a payout completed and settles the ledger, once. */
+// ---------------------------------------------------------------------------
+// From the attempts to the row: the only place that settles, stops or parks a payout
+// ---------------------------------------------------------------------------
+
+/** Two NabooPay orders may have paid the same payout: a person must act. */
+async function reportDuplicate(
+  ctx: MutationCtx,
+  payoutId: Id<"payouts">,
+  orderId: string,
+  settledOrderId: string | undefined,
+): Promise<void> {
+  await logAudit(ctx, {
+    action: "payout.duplicate",
+    targetTable: "payouts",
+    targetId: payoutId,
+    details: { orderId, settledOrderId: settledOrderId ?? null },
+  });
+  await alertModerators(
+    ctx,
+    fr.notifications.payoutDuplicateDetail(payoutId, orderId),
+    PAYOUTS_PAGE,
+  );
+}
+
+/** One order paid while another attempt is still open: it could pay a second time. */
+async function reportSecondOpen(
+  ctx: MutationCtx,
+  payoutId: Id<"payouts">,
+  openOrderId: string | undefined,
+): Promise<void> {
+  await logAudit(ctx, {
+    action: "payout.second_attempt_open",
+    targetTable: "payouts",
+    targetId: payoutId,
+    details: { orderId: openOrderId ?? null },
+  });
+  await alertModerators(
+    ctx,
+    fr.notifications.payoutSecondOpenDetail(payoutId, openOrderId),
+    PAYOUTS_PAGE,
+  );
+}
+
+/** Marks a payout completed and settles the ledger. Called once per payout. */
 async function settleCompleted(
   ctx: MutationCtx,
   payout: Doc<"payouts">,
   orderId: string,
 ): Promise<void> {
-  if (payout.status === "completed") {
-    if (payout.providerOrderId === orderId) return;
-    // Two NabooPay orders paid the same payout. The ledger is settled once; a person must act.
-    await logAudit(ctx, {
-      action: "payout.duplicate",
-      targetTable: "payouts",
-      targetId: payout._id,
-      details: { orderId, settledOrderId: payout.providerOrderId ?? null },
-    });
-    await alertModerators(
-      ctx,
-      fr.notifications.payoutDuplicateDetail(payout._id, orderId),
-      PAYOUTS_PAGE,
-    );
-    return;
-  }
   await ctx.db.patch(payout._id, {
     status: "completed",
     providerOrderId: orderId,
@@ -541,13 +643,112 @@ async function settleCompleted(
   });
 }
 
+async function markUnknown(
+  ctx: MutationCtx,
+  payout: Doc<"payouts">,
+  error: string,
+  orderId: string | undefined,
+): Promise<void> {
+  await ctx.db.patch(payout._id, {
+    status: "unknown",
+    error,
+    unresolvedAlertAt: undefined,
+    unreadableSince: undefined,
+    providerOrderId: orderId,
+  });
+  await logAudit(ctx, {
+    action: "payout.unknown",
+    targetTable: "payouts",
+    targetId: payout._id,
+    details: { error, orderId: orderId ?? null },
+  });
+}
+
+/**
+ * Brings the row in line with everything its attempts say (DT-4, state table), whoever learnt it.
+ * `newlyPaid`: orders just found paid, so that a second one is reported exactly once. `failure`: why
+ * the worker's request failed. Only the `paid` state touches the ledger, and only once.
+ */
+async function syncPayout(
+  ctx: MutationCtx,
+  payoutId: Id<"payouts">,
+  {
+    newlyPaid = [],
+    failure,
+  }: { newlyPaid?: string[]; failure?: { reason: FailureReason; error: string } } = {},
+): Promise<PayoutAssessment> {
+  const payout = await ctx.db.get(payoutId);
+  if (!payout) throw new Error(`payout ${payoutId} not found`);
+  const attempts = await attemptsOf(ctx, payoutId);
+  const assessment = assessAttempts(attempts);
+  const last = attempts.at(-1);
+  switch (assessment.state) {
+    case "paid": {
+      const { orderId, open } = assessment;
+      if (attempts.some((a) => a.outcome === "sending")) {
+        // Another request is on its way. The row stays `sending`, so that no other payout starts;
+        // it is settled when the worker records its answer.
+        if (newlyPaid.length > 0) await reportSecondOpen(ctx, payoutId, undefined);
+        break;
+      }
+      if (payout.status !== "completed") {
+        await settleCompleted(ctx, payout, orderId);
+        // `refused` and `conflict` created nothing: every other attempt could still pay one day.
+        const others = attempts.filter(
+          (a) => a.orderId !== orderId && a.outcome !== "refused" && a.outcome !== "conflict",
+        );
+        if (others.length > 0) {
+          await ctx.db.patch(payoutId, { following: true, followUntil: Date.now() + FOLLOW_MS });
+        }
+        if (open) await reportSecondOpen(ctx, payoutId, open.orderId);
+      }
+      const settled = payout.status === "completed" ? payout.providerOrderId : orderId;
+      const paidOrders = new Set(newlyPaid);
+      if (payout.status !== "completed") {
+        // Orders found paid before the settlement (while another request was on its way) count too.
+        for (const a of attempts) if (a.outcome === "completed") paidOrders.add(a.orderId!);
+      }
+      for (const order of paidOrders) {
+        if (order !== settled) await reportDuplicate(ctx, payoutId, order, settled);
+      }
+      break;
+    }
+    case "pending":
+      if (payout.status !== "completed" && payout.status !== "pending_review") {
+        await markPendingReview(ctx, payout, assessment.orderId);
+      }
+      break;
+    case "unresolved":
+      // `failed` rows older than the history stay as they are: a moderator already has them.
+      if (payout.status === "sending" || payout.status === "queued") {
+        await markUnknown(ctx, payout, last?.error ?? "unknown outcome", last?.orderId);
+      }
+      break;
+    case "unpaid":
+      if (failure && payout.status === "sending") {
+        await markFailed(ctx, payout, failure.reason, failure.error, last?.orderId);
+      } else if (payout.status === "unknown" || payout.status === "pending_review") {
+        await markFailed(ctx, payout, "provider", "every attempt is dead", last?.orderId);
+      }
+      break;
+    case "in_flight":
+    case "never_sent":
+      break;
+  }
+  return assessment;
+}
+
 async function markPendingReview(
   ctx: MutationCtx,
   payout: Doc<"payouts">,
   orderId: string,
 ): Promise<void> {
-  if (payout.status === "pending_review") return;
-  await ctx.db.patch(payout._id, { status: "pending_review", providerOrderId: orderId });
+  await ctx.db.patch(payout._id, {
+    status: "pending_review",
+    providerOrderId: orderId,
+    unresolvedAlertAt: undefined,
+    unreadableSince: undefined,
+  });
   await logAudit(ctx, {
     action: "payout.pending_review",
     targetTable: "payouts",
@@ -557,9 +758,13 @@ async function markPendingReview(
   await alertModerators(ctx, fr.notifications.payoutInReviewDetail(payout._id), PAYOUTS_PAGE);
 }
 
+type FailureReason = keyof typeof fr.notifications.payoutFailedReasons;
+
+/** `reason` is what the moderators read; `error`, the technical detail kept in the records. */
 async function markFailed(
   ctx: MutationCtx,
   payout: Doc<"payouts">,
+  reason: FailureReason,
   error: string,
   orderId?: string,
 ): Promise<void> {
@@ -572,9 +777,13 @@ async function markFailed(
     action: "payout.failed",
     targetTable: "payouts",
     targetId: payout._id,
-    details: { error, orderId: orderId ?? null },
+    details: { reason, error, orderId: orderId ?? null },
   });
-  await alertModerators(ctx, fr.notifications.payoutFailedDetail(payout._id, error), PAYOUTS_PAGE);
+  await alertModerators(
+    ctx,
+    fr.notifications.payoutFailedDetail(payout._id, fr.notifications.payoutFailedReasons[reason]),
+    PAYOUTS_PAGE,
+  );
 }
 
 export const payoutCompleted = internalMutation({
@@ -586,12 +795,19 @@ export const payoutCompleted = internalMutation({
   handler: async (ctx, { payoutId, providerOrderId, reviewPending }) => {
     const payout = await ctx.db.get(payoutId);
     if (!payout) return;
-    await closeAttempt(ctx, payoutId, {
+    const recorded = await recordOutcome(ctx, payoutId, {
       outcome: reviewPending ? "pending" : "completed",
       orderId: providerOrderId,
     });
-    if (!reviewPending) await settleCompleted(ctx, payout, providerOrderId);
-    else if (payout.status !== "completed") await markPendingReview(ctx, payout, providerOrderId);
+    if (recorded) {
+      await syncPayout(ctx, payoutId, { newlyPaid: reviewPending ? [] : [providerOrderId] });
+      return;
+    }
+    // No attempt was waiting for this answer: never lose an order that exists.
+    console.error(`payout ${payoutId}: answer for ${providerOrderId} without an open attempt`);
+    if (payout.providerOrderId !== providerOrderId) {
+      await reportDuplicate(ctx, payoutId, providerOrderId, payout.providerOrderId);
+    }
   },
 });
 
@@ -601,7 +817,8 @@ export const payoutConflict = internalMutation({
   handler: async (ctx, { payoutId }) => {
     const payout = await ctx.db.get(payoutId);
     if (!payout || payout.status !== "sending") return;
-    await closeAttempt(ctx, payoutId, { outcome: "conflict" });
+    await recordOutcome(ctx, payoutId, { outcome: "conflict" });
+    if ((await syncPayout(ctx, payoutId)).state !== "unpaid") return; // an earlier attempt paid
     const attempts = payout.attempts + 1;
     if (attempts > MAX_PAYOUT_ATTEMPTS) {
       await ctx.db.patch(payoutId, { status: "failed", attempts, error: "too many 409 retries" });
@@ -632,7 +849,7 @@ export const payoutInsufficientBalance = internalMutation({
   handler: async (ctx, { payoutId, balance }) => {
     const payout = await ctx.db.get(payoutId);
     if (!payout || payout.status !== "sending") return;
-    await ctx.db.patch(payoutId, { status: "queued" });
+    await backToQueue(ctx, payout);
     await logAudit(ctx, {
       action: "payout.insufficient_balance",
       targetTable: "payouts",
@@ -667,7 +884,7 @@ export const requeuePayout = internalMutation({
   args: { payoutId: v.id("payouts") },
   handler: async (ctx, { payoutId }) => {
     const payout = await ctx.db.get(payoutId);
-    if (payout?.status === "sending") await ctx.db.patch(payoutId, { status: "queued" });
+    if (payout?.status === "sending") await backToQueue(ctx, payout);
   },
 });
 
@@ -675,21 +892,8 @@ export const requeuePayout = internalMutation({
 export const payoutUnknown = internalMutation({
   args: { payoutId: v.id("payouts"), error: v.string(), orderId: v.optional(v.string()) },
   handler: async (ctx, { payoutId, error, orderId }) => {
-    const payout = await ctx.db.get(payoutId);
-    if (!payout || payout.status !== "sending") return;
-    await closeAttempt(ctx, payoutId, { outcome: "unknown", orderId, error });
-    await ctx.db.patch(payoutId, {
-      status: "unknown",
-      error,
-      unresolvedAlertAt: undefined,
-      providerOrderId: orderId,
-    });
-    await logAudit(ctx, {
-      action: "payout.unknown",
-      targetTable: "payouts",
-      targetId: payoutId,
-      details: { error, orderId: orderId ?? null },
-    });
+    if (!(await recordOutcome(ctx, payoutId, { outcome: "unknown", orderId, error }))) return;
+    await syncPayout(ctx, payoutId);
   },
 });
 
@@ -697,10 +901,11 @@ export const payoutUnknown = internalMutation({
 export const payoutFailed = internalMutation({
   args: { payoutId: v.id("payouts"), error: v.string(), orderId: v.optional(v.string()) },
   handler: async (ctx, { payoutId, error, orderId }) => {
-    const payout = await ctx.db.get(payoutId);
-    if (!payout || payout.status !== "sending") return;
-    await closeAttempt(ctx, payoutId, { outcome: orderId ? "failed" : "refused", orderId, error });
-    await markFailed(ctx, payout, error, orderId);
+    const outcome = orderId ? "failed" : "refused";
+    if (!(await recordOutcome(ctx, payoutId, { outcome, orderId, error }))) return;
+    await syncPayout(ctx, payoutId, {
+      failure: { reason: orderId ? "provider" : "refused", error },
+    });
   },
 });
 
@@ -708,7 +913,7 @@ export const payoutFailed = internalMutation({
 // Checking a payout with NabooPay. Reads only: nothing here ever sends money.
 // ---------------------------------------------------------------------------
 
-const attemptUpdateV = v.object({
+const readingV = v.object({
   number: v.number(),
   outcome: v.union(v.literal("completed"), v.literal("pending"), v.literal("failed")),
   orderId: v.string(),
@@ -716,9 +921,12 @@ const attemptUpdateV = v.object({
 
 interface CheckResult {
   verdict: PayoutVerdict;
-  /** The order that paid, or that is still pending. */
-  orderId?: string;
-  updates: Infer<typeof attemptUpdateV>[];
+  /** What NabooPay said about each attempt it could answer for. */
+  readings: Infer<typeof readingV>[];
+  /** When the questions were asked: a slower check never overwrites a more recent one. */
+  readAt: number;
+  /** Settled payout: a paid order of that amount and number that nothing explains. */
+  strayOrderId?: string;
 }
 
 /** The payout, its attempts, and whether another unresolved payout could be mistaken for each. */
@@ -730,10 +938,7 @@ export const checkSnapshot = internalQuery({
   ): Promise<{ status: PayoutStatus; attempts: AttemptFacts[] } | null> => {
     const payout = await ctx.db.get(payoutId);
     if (!payout) return null;
-    const stored = await attemptsOf(ctx, payoutId);
-    const legacy = stored.length === 0 ? legacyAttempt(payout) : null;
-    const own = legacy ? [legacy] : stored;
-
+    const own = await attemptHistory(ctx, payout);
     const attempts: AttemptFacts[] = [];
     for (const a of own) {
       const samePhone = await ctx.db
@@ -800,112 +1005,221 @@ export const claimedOrders = internalQuery({
 });
 
 /**
- * Asks NabooPay what became of every earlier request of a payout. `not_paid` needs each of them to
- * be proven unpaid (lib/payoutEvidence.ts) and no unexplained payout of the same amount to the same
- * number. Whatever cannot be read or attributed ends as `unreadable` or `unproven`, never as a yes.
+ * Asks NabooPay about every earlier request of a payout, even once one is found paid: a second one
+ * must never go unnoticed. `not_paid` needs each of them to be proven unpaid (lib/payoutEvidence.ts)
+ * and no unexplained payout of the same amount to the same number. Whatever cannot be read or
+ * attributed ends as `unreadable` or `unproven`, never as a yes.
  */
 async function checkWithProvider(
   ctx: ActionCtx,
   payoutId: Id<"payouts">,
-  attempts: AttemptFacts[],
+  { status: payoutStatus, attempts }: { status: PayoutStatus; attempts: AttemptFacts[] },
 ): Promise<CheckResult> {
   const provider = getPaymentProvider();
-  const updates: CheckResult["updates"] = [];
-  const lists = new Map<string, { items: PayoutListItem[]; complete: boolean }>();
+  const readAt = Date.now();
+  const readings: CheckResult["readings"] = [];
+  const lists = new Map<string, PayoutList | null>();
   const claimed = new Set<string>();
+  const settled = payoutStatus === "completed";
 
-  const listFor = async (phone: string) => {
+  // The message of an error can hold the recipient's number (it is in the list URL): log its status.
+  const logUnreadable = (error: unknown) => {
+    const status = error instanceof PaymentProviderError ? error.status : undefined;
+    console.error(`payout check ${payoutId} could not read NabooPay (${status ?? "no answer"})`);
+  };
+  /** The payouts to a number since our first request to it, or null when they cannot be read. */
+  const listFor = async (phone: string): Promise<PayoutList | null> => {
     const known = lists.get(phone);
-    if (known) return known;
+    if (known !== undefined) return known;
     const starts = attempts.filter((a) => a.phone === phone).map((a) => a.startedAt);
-    const list = await provider.listPayouts({
-      recipientPhone: phone,
-      since: Math.min(...starts) - CLOCK_SKEW_MS,
-    });
-    const orders = await ctx.runQuery(internal.payouts.claimedOrders, {
-      orderIds: list.items.map((item) => item.orderId),
-    });
-    for (const order of orders) claimed.add(order);
+    let list: PayoutList | null = null;
+    try {
+      list = await provider.listPayouts({
+        recipientPhone: phone,
+        since: Math.min(...starts) - CLOCK_SKEW_MS,
+      });
+    } catch (error) {
+      logUnreadable(error);
+    }
+    if (list) {
+      const orders = await ctx.runQuery(internal.payouts.claimedOrders, {
+        orderIds: list.items.map((item) => item.orderId),
+      });
+      for (const order of orders) claimed.add(order);
+    }
     lists.set(phone, list);
     return list;
   };
 
-  let pending: string | undefined;
-  let unproven = false;
-  try {
-    for (const attempt of attempts) {
-      let orderId = attempt.orderId;
-      let status: string | undefined;
-      if (orderId) {
+  const seen = { paid: false, pending: false, unproven: false, unreadable: false };
+  for (const attempt of attempts) {
+    if (attempt.outcome === "completed") {
+      seen.paid = true;
+      continue;
+    }
+    let orderId = attempt.orderId;
+    let status: string | undefined;
+    if (orderId) {
+      try {
         status = (await provider.getPayout(orderId)).status;
-      } else if (isProvenUnpaid(attempt)) {
+      } catch (error) {
+        logUnreadable(error);
+        const list = await listFor(attempt.phone);
+        status = list?.items.find((item) => item.orderId === orderId)?.status;
+        if (status === undefined) {
+          // Support's answer stands in for an order that cannot be read, as long as the complete
+          // list does not contradict it.
+          if (attempt.outcome === "not_paid" && list?.complete) continue;
+          if (error instanceof PaymentProviderError && error.status === 404) seen.unproven = true;
+          else seen.unreadable = true;
+          continue;
+        }
+      }
+    } else if (isProvenUnpaid(attempt)) {
+      continue;
+    } else {
+      const list = await listFor(attempt.phone);
+      if (!list) {
+        seen.unreadable = true;
         continue;
-      } else {
-        const match = matchAttempt(attempt, await listFor(attempt.phone), claimed);
-        orderId = match?.orderId;
-        status = match?.status;
-        if (orderId) claimed.add(orderId);
       }
-      if (orderId && status === "completed") {
-        updates.push({ number: attempt.number, outcome: "completed", orderId });
-        return { verdict: "paid", orderId, updates };
-      }
-      if (orderId && status === "pending") {
-        updates.push({ number: attempt.number, outcome: "pending", orderId });
-        pending = orderId;
-      } else if (orderId && status !== undefined && isDeadStatus(status)) {
-        updates.push({ number: attempt.number, outcome: "failed", orderId });
-      } else {
-        unproven = true;
-      }
+      const match = matchAttempt(attempt, list, claimed);
+      orderId = match?.orderId;
+      status = match?.status;
+      if (orderId) claimed.add(orderId);
     }
-    if (pending) return { verdict: "pending", orderId: pending, updates };
-    if (unproven || attempts.length === 0) return { verdict: "unproven", updates };
-    // Everything looks unpaid. Last safeguard: no payout of ours may have slipped our records.
-    for (const { phone, amount } of attempts) {
-      const list = await listFor(phone);
-      if (!list.complete || hasUnexplainedPayout(list.items, amount, claimed)) {
-        return { verdict: "unproven", updates };
-      }
+    if (orderId && status === "completed") {
+      readings.push({ number: attempt.number, outcome: "completed", orderId });
+      seen.paid = true;
+    } else if (orderId && status === "pending") {
+      readings.push({ number: attempt.number, outcome: "pending", orderId });
+      seen.pending = true;
+    } else if (orderId && status !== undefined && isDeadStatus(status)) {
+      readings.push({ number: attempt.number, outcome: "failed", orderId });
+    } else {
+      seen.unproven = true;
     }
-    return { verdict: "not_paid", updates };
-  } catch (error) {
-    // The message can hold the recipient's number (it is in the list URL): log the status only.
-    const status = error instanceof PaymentProviderError ? error.status : undefined;
-    console.error(`payout check ${payoutId} could not read NabooPay (${status ?? "no answer"})`);
-    return { verdict: "unreadable", updates };
   }
+
+  let strayOrderId: string | undefined;
+  if (settled) {
+    // An attempt without order id could own a payout NabooPay recorded late.
+    for (const a of attempts) {
+      if (a.orderId || a.outcome === "conflict" || a.outcome === "refused") continue;
+      const list = await listFor(a.phone);
+      strayOrderId ??= list?.items.find(
+        (i) => i.amount === a.amount && i.status === "completed" && !claimed.has(i.orderId),
+      )?.orderId;
+    }
+  }
+  const result = (verdict: PayoutVerdict): CheckResult => ({
+    verdict,
+    readings,
+    readAt,
+    strayOrderId,
+  });
+  if (seen.paid) return result("paid");
+  if (seen.pending) return result("pending");
+  if (seen.unreadable) return result("unreadable");
+  if (seen.unproven || attempts.length === 0) return result("unproven");
+  // Everything looks unpaid. Last safeguard: no payout of ours may have slipped our records.
+  for (const { phone, amount } of attempts) {
+    const list = await listFor(phone);
+    if (!list) return result("unreadable");
+    if (!list.complete || hasUnexplainedPayout(list.items, amount, claimed)) {
+      return result("unproven");
+    }
+  }
+  return result("not_paid");
 }
 
 const checkSourceV = v.union(v.literal("cron"), v.literal("moderator"), v.literal("worker"));
 
-/** Applies what a check established. Only `paid` touches the ledger, and only once. */
+/** Whether an order is recorded on another payout than this one. */
+async function belongsElsewhere(
+  ctx: QueryCtx,
+  orderId: string,
+  payoutId: Id<"payouts">,
+): Promise<boolean> {
+  const payouts = await ctx.db
+    .query("payouts")
+    .withIndex("by_order", (q) => q.eq("providerOrderId", orderId))
+    .collect();
+  const attempts = await ctx.db
+    .query("payoutAttempts")
+    .withIndex("by_order", (q) => q.eq("orderId", orderId))
+    .collect();
+  return payouts.some((p) => p._id !== payoutId) || attempts.some((a) => a.payoutId !== payoutId);
+}
+
+/** Tells the moderators, once, about a payout that nobody can conclude about for 10 minutes. */
+async function alertIfStuck(
+  ctx: MutationCtx,
+  payoutId: Id<"payouts">,
+  verdict: PayoutVerdict,
+): Promise<void> {
+  const payout = await ctx.db.get(payoutId);
+  if (!payout) return;
+  const now = Date.now();
+  if (verdict !== "unreadable") {
+    if (payout.unreadableSince) await ctx.db.patch(payoutId, { unreadableSince: undefined });
+    if (verdict !== "unproven") return;
+  } else if (!payout.unreadableSince) {
+    await ctx.db.patch(payoutId, { unreadableSince: now });
+  }
+  const waiting =
+    payout.status === "unknown" || payout.status === "pending_review" || payout.status === "queued";
+  if (!waiting || payout.unresolvedAlertAt !== undefined) return;
+  const since =
+    verdict === "unreadable"
+      ? (payout.unreadableSince ?? now)
+      : ((await attemptsOf(ctx, payoutId)).at(-1)?.startedAt ?? payout.createdAt);
+  if (now - since < UNRESOLVED_ALERT_AFTER_MS) return;
+  await ctx.db.patch(payoutId, { unresolvedAlertAt: now });
+  await alertModerators(
+    ctx,
+    verdict === "unreadable"
+      ? fr.notifications.payoutUnreadableDetail(payoutId)
+      : fr.notifications.payoutUnresolvedDetail(payoutId),
+    PAYOUTS_PAGE,
+  );
+}
+
+/** Writes what a check read on the attempts, then lets `syncPayout` conclude from all of them. */
 export const applyCheck = internalMutation({
   args: {
     payoutId: v.id("payouts"),
     verdict: payoutVerdictV,
-    orderId: v.optional(v.string()),
-    updates: v.array(attemptUpdateV),
+    readings: v.array(readingV),
+    readAt: v.number(),
+    strayOrderId: v.optional(v.string()),
     source: checkSourceV,
     actorId: v.optional(v.id("users")),
   },
   handler: async (
     ctx,
-    { payoutId, verdict, orderId, updates, source, actorId },
+    { payoutId, verdict, readings, readAt, strayOrderId, source, actorId },
   ): Promise<{ status: PayoutStatus }> => {
     const payout = await ctx.db.get(payoutId);
     if (!payout) throw new Error(`payout ${payoutId} not found`);
-    const attempts = updates.length > 0 ? await ensureAttempts(ctx, payout) : [];
-    for (const update of updates) {
-      const attempt = attempts.find((a) => a.number === update.number);
-      if (!attempt || (attempt.outcome === update.outcome && attempt.orderId === update.orderId)) {
-        continue;
-      }
+    const attempts = await ensureAttempts(ctx, payout);
+    const newlyPaid: string[] = [];
+    let reopened: string | undefined;
+    for (const { number, outcome, orderId } of readings) {
+      const attempt = attempts.find((a) => a.number === number);
+      // `completed` is final, and a request in flight belongs to the worker that sent it.
+      if (!attempt || attempt.outcome === "completed" || attempt.outcome === "sending") continue;
+      if (attempt.orderId && attempt.orderId !== orderId) continue;
+      if (outcome !== "completed" && (attempt.checkedAt ?? 0) > readAt) continue;
+      if (!attempt.orderId && (await belongsElsewhere(ctx, orderId, payoutId))) continue;
       await ctx.db.patch(attempt._id, {
-        outcome: update.outcome,
-        orderId: update.orderId,
-        endedAt: Date.now(),
+        outcome,
+        orderId,
+        checkedAt: readAt,
+        ...(attempt.outcome === outcome ? {} : { endedAt: Date.now() }),
       });
+      if (outcome === "completed") newlyPaid.push(orderId);
+      if (outcome === "pending" && attempt.outcome !== "pending") reopened = orderId;
     }
     await ctx.db.patch(payoutId, { lastCheckAt: Date.now(), lastCheckVerdict: verdict });
     if (source === "moderator") {
@@ -914,56 +1228,54 @@ export const applyCheck = internalMutation({
         action: "payout.recheck",
         targetTable: "payouts",
         targetId: payoutId,
-        details: { verdict, statusBefore: payout.status, orderId: orderId ?? null },
+        details: {
+          verdict,
+          statusBefore: payout.status,
+          orderId: readings.find((r) => r.outcome !== "failed")?.orderId ?? null,
+        },
       });
     }
 
-    // The row may have moved while NabooPay was being asked. A request in flight belongs to the
-    // worker: only its own check may touch it.
-    const inFlight = payout.status === "sending" && source !== "worker";
-    if (verdict === "paid" && orderId) {
-      if (inFlight) {
-        await logAudit(ctx, {
-          action: "payout.late_success",
-          targetTable: "payouts",
-          targetId: payoutId,
-          details: { orderId },
-        });
-        await alertModerators(
-          ctx,
-          fr.notifications.payoutDuplicateDetail(payoutId, orderId),
-          PAYOUTS_PAGE,
-        );
-      } else {
-        await settleCompleted(ctx, payout, orderId);
-      }
-    } else if (verdict === "pending" && orderId) {
-      if (!inFlight && payout.status !== "completed") {
-        await markPendingReview(ctx, payout, orderId);
-      }
-    } else if (verdict === "not_paid") {
-      if (payout.status === "unknown" || payout.status === "pending_review") {
-        await markFailed(
-          ctx,
-          payout,
-          "NabooPay reports the payout as failed",
-          updates.at(-1)?.orderId,
-        );
-      }
-    } else if (source === "worker" && payout.status === "sending") {
-      // Before a retry. Unreadable: try again at the next tick. Unproven: stop and tell a person.
-      if (verdict === "unreadable") await ctx.db.patch(payoutId, { status: "queued" });
-      else await markFailed(ctx, payout, "an earlier attempt could not be proven unpaid");
-    } else if (verdict === "unproven" && payout.status === "unknown") {
-      const last = (await attemptsOf(ctx, payoutId)).at(-1);
-      const settled = !last || Date.now() - last.startedAt >= UNRESOLVED_ALERT_AFTER_MS;
-      if (settled && payout.unresolvedAlertAt === undefined) {
-        await ctx.db.patch(payoutId, { unresolvedAlertAt: Date.now() });
-        await alertModerators(ctx, fr.notifications.payoutUnresolvedDetail(payoutId), PAYOUTS_PAGE);
+    const assessment = await syncPayout(ctx, payoutId, { newlyPaid });
+    let after = (await ctx.db.get(payoutId))!;
+    if (source === "worker" && after.status === "sending" && assessment.state !== "in_flight") {
+      // Before a retry. `not_paid`: the row stays claimed and `startAttempt` decides. Unproven: stop
+      // and tell a person. Anything else: try again later.
+      if (verdict === "unproven") {
+        await markFailed(ctx, after, "unproven", "an earlier attempt could not be proven unpaid");
+      } else if (verdict !== "not_paid") {
+        await backToQueue(ctx, after);
       }
     }
-    const after = await ctx.db.get(payoutId);
-    return { status: after?.status ?? payout.status };
+    if (after.status === "completed") {
+      // Settled before this check, and a dead order came back to life since.
+      if (reopened && payout.status === "completed") {
+        await reportSecondOpen(ctx, payoutId, reopened);
+      }
+      if (strayOrderId && strayOrderId !== after.strayOrderId) {
+        await ctx.db.patch(payoutId, { strayOrderId });
+        await reportDuplicate(ctx, payoutId, strayOrderId, after.providerOrderId);
+      }
+      if (after.following && Date.now() > (after.followUntil ?? 0)) {
+        await ctx.db.patch(payoutId, { following: undefined });
+        if (assessment.state === "paid" && assessment.open) {
+          await reportSecondOpen(ctx, payoutId, assessment.open.orderId);
+        }
+      }
+    }
+    await alertIfStuck(ctx, payoutId, verdict);
+    after = (await ctx.db.get(payoutId))!;
+    return { status: after.status };
+  },
+});
+
+/** A check whose result could not be stored: move on to the others, and tell someone if it lasts. */
+export const noteCheckError = internalMutation({
+  args: { payoutId: v.id("payouts") },
+  handler: async (ctx, { payoutId }): Promise<void> => {
+    if (!(await ctx.db.get(payoutId))) return;
+    await ctx.db.patch(payoutId, { lastCheckAt: Date.now(), lastCheckVerdict: "unreadable" });
+    await alertIfStuck(ctx, payoutId, "unreadable");
   },
 });
 
@@ -976,7 +1288,7 @@ export async function checkPayout(
 ): Promise<{ verdict: PayoutVerdict; status: PayoutStatus }> {
   const snapshot = await ctx.runQuery(internal.payouts.checkSnapshot, { payoutId });
   if (!snapshot) throw new Error(`payout ${payoutId} not found`);
-  const result = await checkWithProvider(ctx, payoutId, snapshot.attempts);
+  const result = await checkWithProvider(ctx, payoutId, snapshot);
   const { status } = await ctx.runMutation(internal.payouts.applyCheck, {
     payoutId,
     ...result,
@@ -991,15 +1303,21 @@ export const payoutById = internalQuery({
   handler: async (ctx, { payoutId }) => ctx.db.get(payoutId),
 });
 
-/** Settles an `unknown` or `pending_review` payout from NabooPay's records. Never sends money. */
+/** Checks one payout with NabooPay (cron). Never sends money. */
 export const reconcile = internalAction({
   args: { payoutId: v.id("payouts") },
   handler: async (ctx, { payoutId }): Promise<{ status: string }> => {
     const payout = await ctx.runQuery(internal.payouts.payoutById, { payoutId });
-    if (payout?.status !== "unknown" && payout?.status !== "pending_review") {
-      return { status: payout?.status ?? "missing" };
+    const open =
+      payout?.status === "unknown" || payout?.status === "pending_review" || payout?.following;
+    if (!open) return { status: payout?.status ?? "missing" };
+    try {
+      return { status: (await checkPayout(ctx, payoutId, "cron")).status };
+    } catch (error) {
+      console.error(`payout check ${payoutId} failed: ${String(error)}`);
+      await ctx.runMutation(internal.payouts.noteCheckError, { payoutId });
+      return { status: payout.status };
     }
-    return { status: (await checkPayout(ctx, payoutId, "cron")).status };
   },
 });
 
@@ -1026,6 +1344,22 @@ export const drainNext = internalAction({
       if (!claimed) break; // nothing claimable (queue empty, all skipped, or one already sending)
       const { payoutId } = claimed;
 
+      // First: an earlier attempt that finally paid must settle whatever the balance is.
+      if (claimed.mustVerify) {
+        let verdict: PayoutVerdict | null = null;
+        try {
+          ({ verdict } = await checkPayout(ctx, payoutId, "worker"));
+        } catch (error) {
+          console.error(`payout check ${payoutId} failed: ${String(error)}`);
+          await ctx.runMutation(internal.payouts.requeuePayout, { payoutId });
+          await ctx.runMutation(internal.payouts.noteCheckError, { payoutId });
+        }
+        if (verdict !== "not_paid") {
+          skipped.push(payoutId);
+          continue;
+        }
+      }
+
       let balance: number;
       try {
         balance = await provider.getBalance();
@@ -1042,21 +1376,14 @@ export const drainNext = internalAction({
         continue; // try a smaller payout behind it rather than blocking the whole queue
       }
 
-      if (claimed.mustVerify) {
-        const { verdict } = await checkPayout(ctx, payoutId, "worker");
-        if (verdict !== "not_paid") {
-          skipped.push(payoutId);
-          continue;
-        }
-      }
-
       const to = await ctx.runMutation(internal.payouts.startAttempt, { payoutId });
       if (!to) {
         skipped.push(payoutId);
         continue;
       }
+      let res: PayoutResult | undefined;
       try {
-        const res = await provider.payout({
+        res = await provider.payout({
           ...to,
           amount: claimed.amount,
           reason: payoutReason(claimed.kind),
@@ -1076,7 +1403,8 @@ export const drainNext = internalAction({
         });
         processed += 1;
       } catch (error) {
-        const known = error instanceof PaymentProviderError ? error : undefined;
+        // `res` is set when NabooPay answered and storing its answer failed: keep the order id.
+        const known = !res && error instanceof PaymentProviderError ? error : undefined;
         if (known?.status === 409) {
           await ctx.runMutation(internal.payouts.payoutConflict, { payoutId });
           break; // respect the per-org lock; resume next tick
@@ -1088,7 +1416,7 @@ export const drainNext = internalAction({
         await ctx.runMutation(internal.payouts.payoutUnknown, {
           payoutId,
           error: String(error),
-          orderId: known?.orderId,
+          orderId: res?.orderId ?? known?.orderId,
         });
         await ctx.scheduler.runAfter(0, internal.payouts.reconcile, { payoutId });
         break; // leave NabooPay alone until the next tick
@@ -1105,26 +1433,30 @@ export const drainNext = internalAction({
 });
 
 // ---------------------------------------------------------------------------
-// Pending-review polling + unknown reconciliation (crons)
+// Checks of every payout still open at NabooPay (cron)
 // ---------------------------------------------------------------------------
 
-export const payoutsByStatus = internalQuery({
-  args: { status: payoutStatusV },
-  handler: async (ctx, { status }) => {
-    return await ctx.db
-      .query("payouts")
-      .withIndex("by_status_created", (q) => q.eq("status", status))
-      .take(CHECK_BATCH);
-  },
-});
-
-/** Poll NabooPay for payouts stuck in manual review (> 2,000,000 XOF). */
-export const pollPendingReview = internalAction({
+/** The rows to check now, the ones checked longest ago (or never) first. */
+export const openPayouts = internalQuery({
   args: {},
-  handler: async (ctx): Promise<{ polled: number }> => {
-    const rows = await ctx.runQuery(internal.payouts.payoutsByStatus, { status: "pending_review" });
-    for (const row of rows) await checkPayout(ctx, row._id, "cron");
-    return { polled: rows.length };
+  handler: async (ctx): Promise<Id<"payouts">[]> => {
+    const byStatus = (status: PayoutStatus) =>
+      ctx.db
+        .query("payouts")
+        .withIndex("by_status_checked", (q) => q.eq("status", status))
+        .take(CHECK_BATCH);
+    const followed = await ctx.db
+      .query("payouts")
+      .withIndex("by_following_checked", (q) =>
+        q.eq("following", true).lt("lastCheckAt", Date.now() - FOLLOW_EVERY_MS),
+      )
+      .take(CHECK_BATCH);
+    const rows = [
+      ...(await byStatus("unknown")),
+      ...(await byStatus("pending_review")),
+      ...followed,
+    ];
+    return rows.sort((a, b) => (a.lastCheckAt ?? 0) - (b.lastCheckAt ?? 0)).map((p) => p._id);
   },
 });
 
@@ -1148,29 +1480,26 @@ export const releaseStaleClaims = internalMutation({
         continue;
       }
       const error = "the worker stopped before recording the outcome";
-      await closeAttempt(ctx, payout._id, { outcome: "unknown", error });
-      await ctx.db.patch(payout._id, { status: "unknown", error, unresolvedAlertAt: undefined });
-      await logAudit(ctx, {
-        action: "payout.unknown",
-        targetTable: "payouts",
-        targetId: payout._id,
-        details: { error },
-      });
+      await ensureAttempts(ctx, payout);
+      await recordOutcome(ctx, payout._id, { outcome: "unknown", error });
+      await syncPayout(ctx, payout._id);
     }
   },
 });
 
-/** Safety net: reconcile any `unknown` rows whose inline reconciliation did not run or finish. */
-export const reconcileUnknown = internalAction({
+/**
+ * Every 10 minutes: checks unknown payouts, those under NabooPay review (> 2,000,000 XOF) and settled
+ * ones with another attempt to follow. Each is its own job, so one that fails never stops the rest.
+ */
+export const checkOpenPayouts = internalAction({
   args: {},
   handler: async (ctx): Promise<{ scheduled: number }> => {
     await ctx.runMutation(internal.payouts.releaseStaleClaims, {});
-    const rows = await ctx.runQuery(internal.payouts.payoutsByStatus, { status: "unknown" });
-    for (const [i, row] of rows.entries()) {
-      // Spread out to stay under NabooPay's 100 requests per minute and endpoint.
-      await ctx.scheduler.runAfter(i * 2_000, internal.payouts.reconcile, { payoutId: row._id });
+    const ids = await ctx.runQuery(internal.payouts.openPayouts, {});
+    for (const [i, payoutId] of ids.entries()) {
+      await ctx.scheduler.runAfter(i * CHECK_SPACING_MS, internal.payouts.reconcile, { payoutId });
     }
-    return { scheduled: rows.length };
+    return { scheduled: ids.length };
   },
 });
 
@@ -1188,7 +1517,14 @@ export async function requeueForRetry(
   { actorId, reason }: { actorId: Id<"users">; reason: string },
 ): Promise<void> {
   const attempts = await ensureAttempts(ctx, payout);
-  await ctx.db.patch(payout._id, { status: "queued", attempts: 0, error: undefined });
+  await ctx.db.patch(payout._id, {
+    status: "queued",
+    attempts: 0,
+    error: undefined,
+    notBefore: undefined,
+    unresolvedAlertAt: undefined,
+    unreadableSince: undefined,
+  });
   await logAudit(ctx, {
     actorId,
     action: "payout.retry",
@@ -1206,53 +1542,192 @@ export async function requeueForRetry(
   });
 }
 
-/**
- * Records what NabooPay support answered about a payout the API cannot settle. `paid` settles the
- * ledger with their order id; `not_paid` closes the unproven attempts, after which a moderator can
- * retry (every check still applies). Sends nothing.
- */
-export const settleFromSupport = internalMutation({
-  args: {
-    payoutId: v.id("payouts"),
-    outcome: v.union(v.literal("paid"), v.literal("not_paid")),
-    reference: v.string(),
-    orderId: v.optional(v.string()),
-  },
-  handler: async (ctx, { payoutId, outcome, reference, orderId }): Promise<{ status: string }> => {
-    const payout = await ctx.db.get(payoutId);
-    if (!payout) throw new Error("payout not found");
-    if (payout.status !== "unknown" && payout.status !== "failed") {
-      throw new Error(`payout is ${payout.status}: only unknown or failed ones can be settled`);
-    }
-    const supportReference = reference.trim();
-    if (!supportReference) throw new Error("reference is required");
-    if (outcome === "paid" && !orderId?.trim()) throw new Error("orderId is required when paid");
+const supportAnswerV = {
+  payoutId: v.id("payouts"),
+  outcome: v.union(v.literal("paid"), v.literal("not_paid")),
+  /** Support's ticket or message, kept in the audit log. */
+  reference: v.string(),
+  /** Typed again by the operator, so that a wrong `payoutId` is refused. */
+  amount: v.number(),
+  /** The last 4 digits (or more) of the number support answered about. */
+  phoneEnding: v.string(),
+  /** Required for `paid`. */
+  orderId: v.optional(v.string()),
+  /** Record the answer although NabooPay cannot show the order it is about. */
+  unreadableOrder: v.optional(v.boolean()),
+};
 
+const digits = (value: string) => value.replace(/\D/g, "");
+
+/**
+ * Records what NabooPay support answered about a payout the API cannot settle (run from the CLI, see
+ * convex/admin.ts). `paid` settles the ledger with their order id; `not_paid` closes the unproven
+ * attempts to that number, after which a moderator can retry (every check still applies). Sends
+ * nothing. NabooPay is asked first: support's answer never overrides an order it reports paid or
+ * pending, and a mistyped order, amount or number is refused.
+ */
+export const settleFromSupport = internalAction({
+  args: supportAnswerV,
+  handler: async (ctx, args): Promise<{ status: string }> => {
+    const orderId = args.orderId?.trim();
+    if (args.outcome === "paid" && !orderId) throw new Error("orderId is required when paid");
+    await ctx.runQuery(internal.payouts.assertSupportAnswer, args);
+
+    const { verdict, status } = await checkPayout(ctx, args.payoutId, "cron");
+    if (status === "completed") return { status }; // NabooPay settled it meanwhile
+    if (args.outcome === "not_paid") {
+      if (verdict === "pending") {
+        throw new Error("NabooPay reports this payout as pending: nothing was recorded");
+      }
+      if (verdict === "unreadable" && !args.unreadableOrder) {
+        throw new Error(
+          "NabooPay cannot be read: try later, or confirm with unreadableOrder: true",
+        );
+      }
+      return await ctx.runMutation(internal.payouts.recordSupportAnswer, args);
+    }
+
+    let order: PayoutInfo | null = null;
+    try {
+      order = await getPaymentProvider().getPayout(orderId!);
+    } catch (error) {
+      const code = error instanceof PaymentProviderError ? error.status : undefined;
+      if (!args.unreadableOrder) {
+        throw new Error(
+          `order ${orderId} cannot be read (${code ?? "no answer"}): check it, or confirm with unreadableOrder: true`,
+        );
+      }
+    }
+    if (order) {
+      if (order.status !== "completed") {
+        throw new Error(`NabooPay reports order ${orderId} as ${order.status}`);
+      }
+      if (order.amount !== undefined && order.amount !== args.amount) {
+        throw new Error(`order ${orderId} paid another amount`);
+      }
+      if (order.phone !== undefined && !digits(order.phone).endsWith(digits(args.phoneEnding))) {
+        throw new Error(`order ${orderId} paid another number`);
+      }
+    }
+    return await ctx.runMutation(internal.payouts.recordSupportAnswer, {
+      ...args,
+      orderId,
+      orderVerified: order?.amount !== undefined && order.phone !== undefined,
+    });
+  },
+});
+
+/** Loads the payout a support answer is about, or throws when the answer does not fit it. */
+async function payoutForSupport(
+  ctx: QueryCtx,
+  args: { payoutId: Id<"payouts">; amount: number; phoneEnding: string; reference: string },
+): Promise<{ payout: Doc<"payouts">; ending: string }> {
+  const payout = await ctx.db.get(args.payoutId);
+  if (!payout) throw new Error("payout not found");
+  if (!["unknown", "failed", "pending_review"].includes(payout.status)) {
+    throw new Error(
+      `payout is ${payout.status}: only unknown, failed or pending_review ones can be settled`,
+    );
+  }
+  if (!args.reference.trim()) throw new Error("reference is required");
+  if (args.amount !== payout.amount) throw new Error("amount does not match this payout");
+  const ending = digits(args.phoneEnding);
+  if (ending.length < 4) throw new Error("phoneEnding needs at least 4 digits");
+  const attempts = await attemptHistory(ctx, payout);
+  if (!attempts.some((a) => a.phone.endsWith(ending))) {
+    throw new Error("no attempt of this payout was sent to a number with this ending");
+  }
+  return { payout, ending };
+}
+
+export const assertSupportAnswer = internalQuery({
+  args: supportAnswerV,
+  handler: async (ctx, args): Promise<null> => {
+    await payoutForSupport(ctx, args);
+    return null;
+  },
+});
+
+export const recordSupportAnswer = internalMutation({
+  args: {
+    ...supportAnswerV,
+    /** NabooPay confirmed the order's status, amount and number. */
+    orderVerified: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args): Promise<{ status: string }> => {
+    const { payout, ending } = await payoutForSupport(ctx, args);
+    const { payoutId, outcome, orderId } = args;
+    const supportReference = args.reference.trim();
     const attempts = await ensureAttempts(ctx, payout);
+    const mine = attempts.filter((a) => a.phone.endsWith(ending));
+    const concerned: number[] = [];
+
+    if (outcome === "paid") {
+      if (!orderId) throw new Error("orderId is required when paid");
+      if (await belongsElsewhere(ctx, orderId, payoutId)) {
+        throw new Error(`order ${orderId} already belongs to another payout`);
+      }
+      const answer = { outcome: "completed" as const, orderId, supportReference };
+      if (attempts.some((a) => a.orderId === orderId && !mine.includes(a))) {
+        throw new Error(`order ${orderId} was sent to another number`);
+      }
+      const unresolved = mine.filter((a) => !a.orderId && !isProvenUnpaid(a));
+      const attempt = mine.find((a) => a.orderId === orderId) ?? unresolved[0];
+      if (attempt) {
+        // Never replaces the order id an attempt already has.
+        await ctx.db.patch(attempt._id, { ...answer, endedAt: Date.now() });
+        concerned.push(attempt.number);
+      } else if (args.orderVerified) {
+        // Paid outside the app (NabooPay dashboard): one more line in the history.
+        const number = attempts.at(-1)!.number + 1;
+        const now = Date.now();
+        await ctx.db.insert("payoutAttempts", {
+          payoutId,
+          number,
+          amount: payout.amount,
+          method: mine[0].method,
+          phone: mine[0].phone,
+          startedAt: now,
+          endedAt: now,
+          ...answer,
+        });
+        concerned.push(number);
+      } else {
+        throw new Error("no attempt can own this order, and NabooPay does not confirm it");
+      }
+    } else {
+      for (const attempt of mine) {
+        if (attempt.outcome === "completed" || attempt.outcome === "sending") {
+          throw new Error(`attempt ${attempt.number} is ${attempt.outcome}`);
+        }
+        if (isProvenUnpaid(attempt)) continue;
+        await ctx.db.patch(attempt._id, { outcome: "not_paid", supportReference });
+        concerned.push(attempt.number);
+      }
+      if (concerned.length === 0) {
+        throw new Error("nothing to record: these attempts are already proven unpaid");
+      }
+      // The next check decides again whether it can be retried.
+      await ctx.db.patch(payoutId, { lastCheckVerdict: undefined });
+    }
     await logAudit(ctx, {
       action: "payout.support_answer",
       targetTable: "payouts",
       targetId: payoutId,
-      details: { outcome, reference: supportReference, orderId: orderId ?? null },
+      details: {
+        outcome,
+        reference: supportReference,
+        orderId: orderId ?? null,
+        orderVerified: args.orderVerified ?? false,
+        unreadableOrder: args.unreadableOrder ?? false,
+        amount: args.amount,
+        phoneEnding: ending,
+        attempts: concerned,
+        statusBefore: payout.status,
+      },
     });
-    if (outcome === "paid") {
-      const last = attempts.at(-1);
-      if (last) {
-        await ctx.db.patch(last._id, {
-          outcome: "completed",
-          orderId: orderId!.trim(),
-          supportReference,
-        });
-      }
-      await settleCompleted(ctx, payout, orderId!.trim());
-      return { status: "completed" };
-    }
-    for (const attempt of attempts) {
-      if (isProvenUnpaid(attempt)) continue;
-      await ctx.db.patch(attempt._id, { outcome: "not_paid", supportReference });
-    }
-    await ctx.db.patch(payoutId, { status: "failed", error: "NabooPay support: not paid" });
-    return { status: "failed" };
+    await syncPayout(ctx, payoutId);
+    return { status: (await ctx.db.get(payoutId))!.status };
   },
 });
 

@@ -27,8 +27,8 @@ const STATUS_STYLES: Record<PayoutStatus, string> = {
   completed: "bg-success-soft text-brand-green-strong",
 };
 
-const recipientOf = (item: PayoutReviewItem) =>
-  t.recipient(item.recipient, fr.methods[item.method], item.phone);
+const recipientOf = (to: Pick<PayoutReviewItem, "recipient" | "method" | "phone">) =>
+  t.recipient(to.recipient, fr.methods[to.method], to.phone);
 
 /** Mod: payouts that failed, are unknown or under NabooPay review, and the worker's queue. */
 export function PayoutReview() {
@@ -36,9 +36,14 @@ export function PayoutReview() {
   const recheck = useAction(api.payoutReview.recheck);
   const retry = useAction(api.payoutReview.retry);
   const [busy, setBusy] = useState<{ id: Id<"payouts">; kind: "recheck" | "retry" } | null>(null);
-  const [confirming, setConfirming] = useState<PayoutReviewItem | null>(null);
+  const [confirmingId, setConfirmingId] = useState<Id<"payouts"> | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const now = useNow(payouts?.toReview.some((p) => p.retryAt !== null) ?? false);
+
+  // Always the live row: the dialog shows the recipient that would be paid now, and closes by itself
+  // when the payout can no longer be retried.
+  const confirming =
+    payouts?.toReview.find((p) => p.id === confirmingId && p.status === "failed") ?? null;
 
   async function runRecheck(item: PayoutReviewItem) {
     setBusy({ id: item.id, kind: "recheck" });
@@ -55,11 +60,15 @@ export function PayoutReview() {
   }
 
   async function runRetry(item: PayoutReviewItem, reason: string) {
-    setConfirming(null);
+    setConfirmingId(null);
     setBusy({ id: item.id, kind: "retry" });
     setNotice(null);
     try {
-      const { retried, verdict } = await retry({ payoutId: item.id, reason });
+      const { retried, verdict } = await retry({
+        payoutId: item.id,
+        reason,
+        target: item.target.version,
+      });
       setNotice({
         kind: retried || verdict === "paid" ? "success" : "error",
         text: retried ? t.retried : t.verdict[verdict],
@@ -117,7 +126,7 @@ export function PayoutReview() {
                       variant="cta"
                       size="sm"
                       disabled={busy !== null || blocker !== null}
-                      onClick={() => setConfirming(item)}
+                      onClick={() => setConfirmingId(item.id)}
                     >
                       {running === "retry" ? t.retrying : t.retry}
                     </Button>
@@ -128,6 +137,8 @@ export function PayoutReview() {
           })}
         </ul>
       )}
+
+      {payouts?.truncated && <p className="text-sm text-muted-foreground">{t.truncated}</p>}
 
       {payouts && payouts.inQueue.length > 0 && (
         <div className="flex flex-col gap-3">
@@ -143,11 +154,11 @@ export function PayoutReview() {
       {confirming && (
         <ConfirmDialog
           title={t.confirmTitle}
-          body={t.confirmBody(formatFCFA(confirming.amount), recipientOf(confirming))}
+          body={t.confirmBody(formatFCFA(confirming.amount), recipientOf(confirming.target))}
           confirmLabel={t.confirmLabel}
           reasonLabel={t.reasonLabel}
           onConfirm={(reason) => runRetry(confirming, reason)}
-          onCancel={() => setConfirming(null)}
+          onCancel={() => setConfirmingId(null)}
         />
       )}
     </section>
@@ -170,7 +181,11 @@ function PayoutCard({ item, children }: { item: PayoutReviewItem; children?: Rea
         {item.cause && ` · ${item.cause}`}
       </p>
       <p className="text-sm break-words">{recipientOf(item)}</p>
-      {item.recipientChanged && <p className="text-sm font-semibold">{t.recipientChanged}</p>}
+      {item.target.changed && (
+        <p className="text-sm font-semibold break-words">
+          {t.targetChanged(recipientOf(item.target))}
+        </p>
+      )}
       {item.structureSuspended && <p className="text-sm font-semibold">{t.suspended}</p>}
       <p className="text-xs text-muted-foreground">{t.createdAt(formatDateTime(item.createdAt))}</p>
       {item.orderId && (
@@ -189,7 +204,12 @@ function PayoutCard({ item, children }: { item: PayoutReviewItem; children?: Rea
           <ul className="mt-1 flex flex-col gap-1">
             {item.attempts.map((a) => (
               <li key={a.number} className="break-all">
-                {t.attempt(a.number, formatDateTime(a.at), t.outcomes[a.outcome])}
+                {t.attempt(
+                  a.number,
+                  formatDateTime(a.at),
+                  t.wallet(fr.methods[a.method], a.phone),
+                  t.outcomes[a.outcome],
+                )}
                 {a.orderId && ` · ${t.reference(a.orderId)}`}
               </li>
             ))}

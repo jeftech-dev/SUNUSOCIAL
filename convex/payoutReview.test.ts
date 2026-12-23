@@ -169,6 +169,20 @@ async function failedRelease(t: T, mode = "failed") {
 }
 
 const REASON = "Compte Wave débloqué";
+type Client = Awaited<ReturnType<typeof as>>["client"];
+
+const itemOf = async (client: Client, payoutId: Id<"payouts">) => {
+  const { toReview, inQueue } = await client.query(api.payoutReview.list);
+  return [...toReview, ...inQueue].find((p) => p.id === payoutId);
+};
+/** Retries as the screen does: with the recipient the moderator sees at that moment. */
+async function retry(client: Client, payoutId: Id<"payouts">, reason = REASON) {
+  const target = await itemOf(client, payoutId).then(
+    (item) => item?.target.version ?? "",
+    () => "", // not a moderator
+  );
+  return await client.action(api.payoutReview.retry, { payoutId, reason, target });
+}
 
 describe("access", () => {
   it("is for moderators whose session passed the SMS code", async () => {
@@ -182,16 +196,10 @@ describe("access", () => {
       await expectAppError(client.query(api.payoutReview.list), "FORBIDDEN");
       await expectAppError(client.query(api.payoutReview.count), "FORBIDDEN");
       await expectAppError(client.action(api.payoutReview.recheck, { payoutId }), "FORBIDDEN");
-      await expectAppError(
-        client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-        "FORBIDDEN",
-      );
+      await expectAppError(retry(client, payoutId), "FORBIDDEN");
     }
     const { client: noMfa } = await as(t, "moderator", { mfa: false });
-    await expectAppError(
-      noMfa.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-      "MFA_REQUIRED",
-    );
+    await expectAppError(retry(noMfa, payoutId), "MFA_REQUIRED");
     await expectAppError(t.action(api.payoutReview.recheck, { payoutId }), "UNAUTHENTICATED");
   });
 
@@ -239,10 +247,7 @@ describe("recheck", () => {
       );
     expect(await deadlines()).toHaveLength(1);
     await expectAppError(client.action(api.payoutReview.recheck, { payoutId }), "CONFLICT");
-    await expectAppError(
-      client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-      "CONFLICT",
-    );
+    await expectAppError(retry(client, payoutId), "CONFLICT");
     expect((await actions(t)).filter((a) => a === "funds.release")).toHaveLength(1);
     expect(await actions(t)).toContain("payout.recheck");
   });
@@ -259,10 +264,7 @@ describe("recheck", () => {
     const { client } = await as(t, "moderator");
     expect((await client.action(api.payoutReview.recheck, { payoutId })).verdict).toBe("unproven");
     expect((await payoutOf(t, payoutId)).status).toBe("unknown");
-    await expectAppError(
-      client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-      "CONFLICT",
-    );
+    await expectAppError(retry(client, payoutId), "CONFLICT");
     // Neither the crons nor the worker send it again.
     mock("MODE", undefined);
     await t.action(internal.payouts.reconcile, { payoutId });
@@ -280,7 +282,7 @@ describe("recheck", () => {
       "unreadable",
     );
     expect((await payoutOf(t, payoutId)).status).toBe("failed");
-    expect(await client.action(api.payoutReview.retry, { payoutId, reason: REASON })).toEqual({
+    expect(await retry(client, payoutId)).toEqual({
       retried: false,
       verdict: "unreadable",
     });
@@ -302,11 +304,7 @@ describe("recheck", () => {
       orderId: `mock_recon_${PHONE}`,
     });
     // Too soon: NabooPay could still record something.
-    await expectAppError(
-      client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-      "CONFLICT",
-      /5 minutes/,
-    );
+    await expectAppError(retry(client, payoutId), "CONFLICT", /5 minutes/);
   });
 
   it("does not attribute one failure to either of two identical unknown payouts", async () => {
@@ -360,9 +358,10 @@ describe("retry", () => {
     const t = setup();
     const { payoutId, donationId } = await failedRelease(t, mode);
     const { client, userId } = await as(t, "moderator");
-    expect(
-      await client.action(api.payoutReview.retry, { payoutId, reason: `  ${REASON} ` }),
-    ).toEqual({ retried: true, verdict: "not_paid" });
+    expect(await retry(client, payoutId, `  ${REASON} `)).toEqual({
+      retried: true,
+      verdict: "not_paid",
+    });
     expect((await payoutOf(t, payoutId)).status).toBe("queued");
     await drain(t);
     await drain(t);
@@ -385,10 +384,7 @@ describe("retry", () => {
     const t = setup();
     const { payoutId } = await failedRelease(t);
     const { client } = await as(t, "moderator");
-    await expectAppError(
-      client.action(api.payoutReview.retry, { payoutId, reason: "  " }),
-      "VALIDATION",
-    );
+    await expectAppError(retry(client, payoutId, "  "), "VALIDATION");
     expect((await payoutOf(t, payoutId)).status).toBe("failed");
   });
 
@@ -398,8 +394,8 @@ describe("retry", () => {
     const a = await as(t, "moderator");
     const b = await as(t, "moderator");
     const results = await Promise.allSettled([
-      a.client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-      b.client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
+      retry(a.client, payoutId),
+      retry(b.client, payoutId),
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     await Promise.all([drain(t), drain(t)]);
@@ -414,7 +410,11 @@ describe("retry", () => {
     for (const status of ["queued", "sending", "completed", "unknown", "pending_review"] as const) {
       await t.run((ctx) => ctx.db.patch(payoutId, { status }));
       await expectAppError(
-        client.mutation(internal.payoutReview.confirmRetry, { payoutId, reason: REASON }),
+        client.mutation(internal.payoutReview.confirmRetry, {
+          payoutId,
+          reason: REASON,
+          target: "",
+        }),
         "CONFLICT",
       );
     }
@@ -424,7 +424,7 @@ describe("retry", () => {
     const t = setup();
     const { payoutId, donationId } = await failedRelease(t);
     const { client } = await as(t, "moderator");
-    await client.action(api.payoutReview.retry, { payoutId, reason: REASON });
+    await retry(client, payoutId);
     mock("GET_STATUS", "completed");
     await drain(t);
     expect((await payoutOf(t, payoutId)).status).toBe("completed");
@@ -442,7 +442,7 @@ describe("retry", () => {
     const t = setup();
     const { payoutId } = await failedRelease(t);
     const { client } = await as(t, "moderator");
-    await client.action(api.payoutReview.retry, { payoutId, reason: REASON });
+    await retry(client, payoutId);
     for (const [k, value] of Object.entries(env)) mock(k, value);
     await drain(t);
     expect((await payoutOf(t, payoutId)).status).toBe(status);
@@ -454,7 +454,7 @@ describe("retry", () => {
     const { payoutId } = await failedRelease(t, "fail");
     const { client } = await as(t, "moderator");
     mock("RECONCILE_AMOUNT", "5000");
-    expect(await client.action(api.payoutReview.retry, { payoutId, reason: REASON })).toEqual({
+    expect(await retry(client, payoutId)).toEqual({
       retried: false,
       verdict: "unproven",
     });
@@ -470,7 +470,7 @@ describe("retry", () => {
     expect((await payoutOf(t, payoutId)).status).toBe("failed");
     await age(t, payoutId);
     const { client } = await as(t, "moderator");
-    await client.action(api.payoutReview.retry, { payoutId, reason: REASON });
+    await retry(client, payoutId);
     await drain(t);
     expect((await payoutOf(t, payoutId)).status).toBe("completed");
   });
@@ -486,13 +486,9 @@ describe("retry", () => {
       phoneVerifiedAt: Date.now(),
     };
     await t.run((ctx) => ctx.db.patch(structureId, { payoutPending: account }));
-    await expectAppError(
-      client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-      "CONFLICT",
-      /changement du compte/,
-    );
+    await expectAppError(retry(client, payoutId), "CONFLICT", /changement du compte/);
     await t.run((ctx) => ctx.db.patch(structureId, { payoutPending: undefined }));
-    await client.action(api.payoutReview.retry, { payoutId, reason: REASON });
+    await retry(client, payoutId);
     // Requested between the retry and the worker's tick: the payout waits in the queue.
     await t.run((ctx) => ctx.db.patch(structureId, { payoutPending: account }));
     await drain(t);
@@ -520,9 +516,7 @@ describe("retry", () => {
     await t.run((ctx) => ctx.db.patch(structureId, { suspendedAt: Date.now() }));
     const { client } = await as(t, "moderator");
     expect((await client.query(api.payoutReview.list)).toReview[0].structureSuspended).toBe(true);
-    expect(
-      (await client.action(api.payoutReview.retry, { payoutId, reason: REASON })).retried,
-    ).toBe(true);
+    expect((await retry(client, payoutId)).retried).toBe(true);
   });
 
   it("refuses when the donations no longer add up to the payout", async () => {
@@ -530,11 +524,7 @@ describe("retry", () => {
     const { payoutId, donationId } = await failedRelease(t);
     await t.run((ctx) => ctx.db.patch(donationId, { status: "released" }));
     const { client } = await as(t, "moderator");
-    await expectAppError(
-      client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-      "CONFLICT",
-      /dons concernés/,
-    );
+    await expectAppError(retry(client, payoutId), "CONFLICT", /dons concernés/);
   });
 
   it("retries a refund to the number the donor proved", async () => {
@@ -560,7 +550,7 @@ describe("retry", () => {
     mock("MODE", undefined);
     await age(t, refundId);
     const { client } = await as(t, "moderator");
-    await client.action(api.payoutReview.retry, { payoutId: refundId, reason: REASON });
+    await retry(client, refundId);
     await drain(t);
     expect(await payoutOf(t, refundId)).toMatchObject({
       status: "completed",
@@ -579,16 +569,10 @@ describe("payouts created before the attempt history", () => {
     const { payoutId } = await queuedRelease(t);
     const { client } = await as(t, "moderator");
     await legacy(t, payoutId, { status: "failed", error: "NabooPay POST /payouts → 400" });
-    await expectAppError(
-      client.action(api.payoutReview.retry, { payoutId, reason: REASON }),
-      "CONFLICT",
-      /support NabooPay/,
-    );
+    await expectAppError(retry(client, payoutId), "CONFLICT", /support NabooPay/);
     await legacy(t, payoutId, { providerOrderId: "old" });
     mock("GET_STATUS", "failed");
-    expect(
-      (await client.action(api.payoutReview.retry, { payoutId, reason: REASON })).retried,
-    ).toBe(true);
+    expect((await retry(client, payoutId)).retried).toBe(true);
     expect((await attemptsOf(t, payoutId))[0]).toMatchObject({ orderId: "old", legacy: true });
     await drain(t);
     expect((await payoutOf(t, payoutId)).status).toBe("completed");
@@ -599,7 +583,7 @@ describe("payouts created before the attempt history", () => {
     const { payoutId } = await queuedRelease(t);
     await legacy(t, payoutId, { status: "queued", attempts: 1 });
     await drain(t);
-    expect((await payoutOf(t, payoutId)).status).toBe("failed");
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
     expect((await attemptsOf(t, payoutId)).map((a) => a.outcome)).toEqual(["unknown"]);
   });
 
@@ -608,10 +592,10 @@ describe("payouts created before the attempt history", () => {
     const { payoutId } = await queuedRelease(t);
     await legacy(t, payoutId, { status: "pending_review", providerOrderId: "old" });
     mock("GET_STATUS", "pending");
-    await t.action(internal.payouts.pollPendingReview, {});
+    await t.action(internal.payouts.reconcile, { payoutId });
     expect((await payoutOf(t, payoutId)).status).toBe("pending_review");
     mock("GET_STATUS", "completed");
-    await t.action(internal.payouts.pollPendingReview, {});
+    await t.action(internal.payouts.reconcile, { payoutId });
     expect((await payoutOf(t, payoutId)).status).toBe("completed");
   });
 });
@@ -637,7 +621,7 @@ describe("safety nets", () => {
     expect((await attemptsOf(t, payoutId))[0].outcome).toBe("unknown");
   });
 
-  it("reports a second paid order instead of settling twice", async () => {
+  it("never loses an answer that no attempt was waiting for", async () => {
     const t = setup();
     await as(t, "moderator");
     const { payoutId } = await queuedRelease(t);
@@ -654,21 +638,474 @@ describe("safety nets", () => {
     expect(await alerts(t)).toHaveLength(1);
   });
 
-  it("does not let a check touch a request in flight", async () => {
+  it("keeps the order id NabooPay gave when storing its answer fails", async () => {
     const t = setup();
-    const { payoutId, donationId } = await queuedRelease(t);
+    const { payoutId, structureId, causeId } = await queuedRelease(t);
+    // Settling throws: two proof deadlines for one cause break the `unique()` of the completion.
+    const extra = await t.run(async (ctx) => {
+      const row = { causeId, structureId, reason: "release" as const, dueAt: 1, enforced: true };
+      await ctx.db.insert("proofDeadlines", row);
+      return await ctx.db.insert("proofDeadlines", row);
+    });
+    await drain(t);
+    const [attempt] = await attemptsOf(t, payoutId);
+    expect(attempt.outcome).toBe("unknown");
+    expect(attempt.orderId).toMatch(/^mockpay_/);
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    // Once the ledger is repaired, the order alone settles it.
+    await t.run((ctx) => ctx.db.delete(extra));
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect(await payoutOf(t, payoutId)).toMatchObject({
+      status: "completed",
+      providerOrderId: attempt.orderId,
+    });
+  });
+});
+
+/** A failed release retried once: attempt 1 is dead, attempt 2 had `mode` as its answer. */
+async function retriedRelease(t: T, mode: string) {
+  const ids = await failedRelease(t);
+  const { client } = await as(t, "moderator");
+  await retry(client, ids.payoutId);
+  mock("MODE", mode);
+  await drain(t);
+  mock("MODE", undefined);
+  const [one, two] = await attemptsOf(t, ids.payoutId);
+  return { ...ids, client, one, two };
+}
+const orders = (...entries: [string | undefined, string][]) =>
+  mock("ORDERS", entries.map(([id, status]) => `${id}=${status}`).join(","));
+
+describe("all attempts are judged together", () => {
+  it("sends nothing when another check finds the first order paid after the worker's own", async () => {
+    const t = setup();
+    const { payoutId, donationId } = await failedRelease(t);
+    const { client } = await as(t, "moderator");
+    await retry(client, payoutId);
     await t.mutation(internal.payouts.claimNext, {});
-    await t.mutation(internal.payouts.startAttempt, { payoutId });
+    const [attempt] = await attemptsOf(t, payoutId);
+    const check = { payoutId, readAt: Date.now() };
+    const reading = { number: 1, orderId: attempt.orderId! };
+    await t.mutation(internal.payouts.applyCheck, {
+      ...check,
+      verdict: "not_paid",
+      readings: [{ ...reading, outcome: "failed" }],
+      source: "worker",
+    });
+    expect((await payoutOf(t, payoutId)).status).toBe("sending");
+    await t.mutation(internal.payouts.applyCheck, {
+      ...check,
+      verdict: "paid",
+      readings: [{ ...reading, outcome: "completed" }],
+      source: "moderator",
+    });
+    expect(await t.mutation(internal.payouts.startAttempt, { payoutId })).toBeNull();
+    expect((await payoutOf(t, payoutId)).status).toBe("completed");
+    expect(await attemptsOf(t, payoutId)).toHaveLength(1);
+    expect(await t.run(async (ctx) => (await ctx.db.get(donationId))?.status)).toBe("released");
+  });
+
+  it.each([
+    ["paid", "completed", "completed"],
+    ["pending", "pending", "pending_review"],
+    ["unknown", "unknown", "unknown"],
+  ] as const)(
+    "decides to send from the stored attempts: one is %s",
+    async (_label, outcome, status) => {
+      const t = setup();
+      const { payoutId } = await failedRelease(t);
+      const [attempt] = await attemptsOf(t, payoutId);
+      await t.run(async (ctx) => {
+        await ctx.db.patch(attempt._id, { outcome });
+        await ctx.db.patch(payoutId, {
+          status: "sending",
+          claimedAt: Date.now(),
+          lastCheckAt: Date.now() + 1,
+          lastCheckVerdict: "not_paid",
+        });
+      });
+      expect(await t.mutation(internal.payouts.startAttempt, { payoutId })).toBeNull();
+      expect((await payoutOf(t, payoutId)).status).toBe(status);
+      expect(await attemptsOf(t, payoutId)).toHaveLength(1);
+    },
+  );
+
+  it("does not start a retry without a check made after the claim, or that is no longer owed", async () => {
+    const t = setup();
+    const { payoutId, donationId } = await failedRelease(t);
+    const claim = (lastCheckAt: number) =>
+      t.run((ctx) =>
+        ctx.db.patch(payoutId, {
+          status: "sending",
+          claimedAt: 1000,
+          lastCheckAt,
+          lastCheckVerdict: "not_paid",
+        }),
+      );
+    await claim(999);
+    expect(await t.mutation(internal.payouts.startAttempt, { payoutId })).toBeNull();
+    expect((await payoutOf(t, payoutId)).status).toBe("queued");
+    await claim(1001);
+    await t.run((ctx) => ctx.db.patch(donationId, { status: "refunded" }));
+    expect(await t.mutation(internal.payouts.startAttempt, { payoutId })).toBeNull();
+    expect((await payoutOf(t, payoutId)).status).toBe("failed");
+  });
+
+  it("never lets an older answer overwrite a newer one", async () => {
+    const t = setup();
+    const { payoutId } = await failedRelease(t);
+    const [attempt] = await attemptsOf(t, payoutId);
+    const apply = (outcome: "pending" | "failed", readAt: number) =>
+      t.mutation(internal.payouts.applyCheck, {
+        payoutId,
+        verdict: outcome === "failed" ? "not_paid" : "pending",
+        readings: [{ number: 1, outcome, orderId: attempt.orderId! }],
+        readAt,
+        source: "cron",
+      });
+    const now = Date.now();
+    await apply("pending", now + 2000);
+    await apply("failed", now + 1000); // asked before, answered after
+    expect((await payoutOf(t, payoutId)).status).toBe("pending_review");
+    await apply("failed", now + 3000);
+    expect((await payoutOf(t, payoutId)).status).toBe("failed");
+  });
+
+  it("reports the second order still open when the first one pays, then its payment", async () => {
+    const t = setup();
+    const { payoutId, one, two } = await retriedRelease(t, "pending");
+    orders([one.orderId, "completed"], [two.orderId, "pending"]);
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect(await payoutOf(t, payoutId)).toMatchObject({
+      status: "completed",
+      providerOrderId: one.orderId,
+      following: true,
+    });
+    expect((await alerts(t)).at(-1)?.body).toContain("n'est pas terminé");
+    expect(await actions(t)).toContain("payout.second_attempt_open");
+    // The second one pays days later: found by the cron, reported once, ledger settled once.
+    orders([one.orderId, "completed"], [two.orderId, "completed"]);
+    await t.action(internal.payouts.reconcile, { payoutId });
+    await t.action(internal.payouts.reconcile, { payoutId });
+    const log = await actions(t);
+    expect(log.filter((a) => a === "payout.duplicate")).toHaveLength(1);
+    expect(log.filter((a) => a === "funds.release")).toHaveLength(1);
+    expect((await alerts(t)).at(-1)?.body).toContain("payé deux fois");
+  });
+
+  it("follows a dead first order after the retry paid, for 30 days", async () => {
+    const t = setup();
+    const { payoutId, one, two } = await retriedRelease(t, "ok");
+    expect(await payoutOf(t, payoutId)).toMatchObject({
+      status: "completed",
+      providerOrderId: two.orderId,
+      following: true,
+    });
+    const open = () => t.query(internal.payouts.openPayouts, {});
+    await t.run((ctx) => ctx.db.patch(payoutId, { lastCheckAt: Date.now() - 2 * 3600_000 }));
+    expect(await open()).toEqual([payoutId]);
+    orders([one.orderId, "pending"]); // the dead order comes back to life
+    await t.action(internal.payouts.reconcile, { payoutId });
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect((await actions(t)).filter((a) => a === "payout.second_attempt_open")).toHaveLength(1);
+    orders([one.orderId, "completed"]);
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect(await actions(t)).toContain("payout.duplicate");
+    expect(await open()).toEqual([]); // looked at less than an hour ago
+    await t.run((ctx) => ctx.db.patch(payoutId, { followUntil: Date.now() - 1 }));
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect((await payoutOf(t, payoutId)).following).toBeUndefined();
+  });
+
+  it("reports a payout listed late that nothing explains, once", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    mock("MODE", "timeout");
+    await drain(t);
+    mock("MODE", undefined);
+    await age(t, payoutId);
+    await t.action(internal.payouts.settleFromSupport, {
+      payoutId,
+      outcome: "not_paid",
+      reference: "ticket 1",
+      amount: NET,
+      phoneEnding: "0001",
+    });
+    const { client } = await as(t, "moderator");
+    await retry(client, payoutId);
+    await drain(t);
+    expect(await payoutOf(t, payoutId)).toMatchObject({ status: "completed", following: true });
+    mock("RECONCILE_AMOUNT", "5000"); // the first request had paid after all
+    await t.action(internal.payouts.reconcile, { payoutId });
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect((await actions(t)).filter((a) => a === "payout.duplicate")).toHaveLength(1);
+  });
+
+  it("does not follow a payout paid at the first send", async () => {
+    const t = setup();
+    const { payoutId } = await queuedRelease(t);
+    await drain(t);
+    expect((await payoutOf(t, payoutId)).following).toBeUndefined();
+  });
+
+  it("settles with the first order when it pays while the second request is on its way", async () => {
+    const t = setup();
+    const { payoutId, donationId } = await failedRelease(t);
+    const { client } = await as(t, "moderator");
+    await retry(client, payoutId);
+    await t.mutation(internal.payouts.claimNext, {});
+    await t.run((ctx) =>
+      ctx.db.patch(payoutId, { lastCheckVerdict: "not_paid", lastCheckAt: Date.now() + 1 }),
+    );
+    expect(await t.mutation(internal.payouts.startAttempt, { payoutId })).not.toBeNull();
+    const [one] = await attemptsOf(t, payoutId);
     await t.mutation(internal.payouts.applyCheck, {
       payoutId,
       verdict: "paid",
-      orderId: "first",
-      updates: [],
+      readings: [{ number: 1, outcome: "completed", orderId: one.orderId! }],
+      readAt: Date.now(),
       source: "moderator",
     });
+    // The request in flight keeps the row, so that no other payout starts.
     expect((await payoutOf(t, payoutId)).status).toBe("sending");
     expect(await t.run(async (ctx) => (await ctx.db.get(donationId))?.status)).toBe("held");
-    expect(await actions(t)).toContain("payout.late_success");
+    await t.mutation(internal.payouts.payoutCompleted, {
+      payoutId,
+      providerOrderId: "second",
+      reviewPending: false,
+    });
+    expect(await payoutOf(t, payoutId)).toMatchObject({
+      status: "completed",
+      providerOrderId: one.orderId,
+    });
+    const log = await actions(t);
+    expect(log.filter((a) => a === "payout.duplicate")).toHaveLength(1);
+    expect(log.filter((a) => a === "funds.release")).toHaveLength(1);
+  });
+
+  it.each([
+    ["a partial list", { LIST_MODE: "partial" }],
+    ["an unexplained payout", { RECONCILE_AMOUNT: "5000" }],
+    ["an unreadable list", { LIST_MODE: "error" }],
+  ])("fails a rejected review with an alert despite %s", async (_label, env) => {
+    const t = setup();
+    const { client } = await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    mock("MODE", "pending");
+    await drain(t);
+    await age(t, payoutId);
+    mock("GET_STATUS", "failed");
+    for (const [k, value] of Object.entries(env)) mock(k, value);
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect((await payoutOf(t, payoutId)).status).toBe("failed");
+    expect((await alerts(t)).at(-1)?.body).toContain("NabooPay le signale comme échoué");
+    if (!("LIST_MODE" in env) || env.LIST_MODE === "partial") {
+      expect((await itemOf(client, payoutId))?.retryBlocker).toBe("not_confirmed");
+    }
+    mock("LIST_MODE", undefined);
+    mock("RECONCILE_AMOUNT", undefined);
+    await client.action(api.payoutReview.recheck, { payoutId });
+    expect((await itemOf(client, payoutId))?.retryBlocker).toBeNull();
+  });
+
+  it.each([
+    ["missing", "unproven", "résultat inconnu"],
+    ["error", "unreadable", "ne répond pas"],
+  ])("alerts once when an order stays %s", async (status, verdict, text) => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    mock("MODE", "pending");
+    await drain(t);
+    const before = (await alerts(t)).length;
+    mock("GET_STATUS", status);
+    const check = () => t.action(internal.payouts.reconcile, { payoutId });
+    await check();
+    expect(await payoutOf(t, payoutId)).toMatchObject({
+      status: "pending_review",
+      lastCheckVerdict: verdict,
+    });
+    expect(await alerts(t)).toHaveLength(before);
+    await age(t, payoutId, 11 * 60_000);
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.get(payoutId))!;
+      if (row.unreadableSince) {
+        await ctx.db.patch(payoutId, { unreadableSince: row.unreadableSince - 11 * 60_000 });
+      }
+    });
+    await check();
+    await check();
+    const sent = await alerts(t);
+    expect(sent).toHaveLength(before + 1);
+    expect(sent.at(-1)?.body).toContain(text);
+  });
+
+  it("alerts about a queued retry NabooPay keeps not answering for, and spaces the tries", async () => {
+    const t = setup();
+    const { payoutId } = await failedRelease(t);
+    const { client } = await as(t, "moderator");
+    await retry(client, payoutId);
+    const before = (await alerts(t)).length;
+    mock("GET_STATUS", "error");
+    await drain(t);
+    const row = await payoutOf(t, payoutId);
+    expect(row.status).toBe("queued");
+    expect(row.notBefore).toBeGreaterThan(Date.now());
+    await t.run((ctx) =>
+      ctx.db.patch(payoutId, {
+        notBefore: 0,
+        unreadableSince: row.unreadableSince! - 11 * 60_000,
+      }),
+    );
+    await drain(t);
+    expect(await alerts(t)).toHaveLength(before + 1);
+    expect(await attemptsOf(t, payoutId)).toHaveLength(1);
+  });
+
+  it("settles a payout found paid even when the balance is short", async () => {
+    const t = setup();
+    const { payoutId } = await failedRelease(t);
+    const { client } = await as(t, "moderator");
+    await retry(client, payoutId);
+    mock("GET_STATUS", "completed");
+    mock("BALANCE", "1");
+    await drain(t);
+    expect((await payoutOf(t, payoutId)).status).toBe("completed");
+  });
+});
+
+describe("the cron checks", () => {
+  const unknownRow = (t: T, i: number, lastCheckAt?: number) =>
+    t.run((ctx) =>
+      ctx.db.insert("payouts", {
+        kind: "release",
+        targetId: `t${i}`,
+        amount: NET,
+        method: "wave",
+        phone: PHONE,
+        name: "Awa Diop",
+        status: "unknown",
+        attempts: 0,
+        createdAt: i,
+        lastCheckAt,
+      }),
+    );
+
+  it("takes the payouts checked longest ago first, so none is starved", async () => {
+    const t = setup();
+    for (let i = 0; i < 40; i++) await unknownRow(t, i, 1000 + i);
+    const never = await unknownRow(t, 99);
+    const ids = await t.query(internal.payouts.openPayouts, {});
+    expect(ids).toHaveLength(35);
+    expect(ids[0]).toBe(never);
+  });
+
+  it("goes on with the others when one cannot be settled", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      mock("MODE", "pending");
+      const broken = await queuedRelease(t);
+      await drain(t);
+      const good = await queuedRelease(t);
+      await drain(t);
+      await t.run(async (ctx) => {
+        const { causeId, structureId } = broken;
+        const row = { causeId, structureId, reason: "release" as const, dueAt: 1, enforced: true };
+        await ctx.db.insert("proofDeadlines", row);
+        await ctx.db.insert("proofDeadlines", row);
+      });
+      mock("GET_STATUS", "completed");
+      const { scheduled } = await t.action(internal.payouts.checkOpenPayouts, {});
+      expect(scheduled).toBe(2);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect((await payoutOf(t, good.payoutId)).status).toBe("completed");
+      const row = await payoutOf(t, broken.payoutId);
+      expect(row.status).toBe("pending_review");
+      expect(row.unreadableSince).toBeDefined(); // the moderators are told if it lasts
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the moderators' screen", () => {
+  const newAccount = {
+    method: "orange_money" as const,
+    accountNumber: "+221780000099",
+    holderName: "Fatou Fall",
+    phoneVerifiedAt: 1,
+  };
+
+  it("shows the number each send used, apart from the one a retry would use", async () => {
+    const t = setup();
+    const { payoutId, structureId } = await failedRelease(t);
+    const { client } = await as(t, "moderator");
+    await t.run((ctx) =>
+      ctx.db.patch(structureId, { payout: { ...newAccount, verifiedAt: Date.now() } }),
+    );
+    const item = (await itemOf(client, payoutId))!;
+    expect(item).toMatchObject({ method: "wave", phone: "+221 77 ••• 00 01" });
+    expect(item.attempts[0]).toMatchObject({ method: "wave", phone: "+221 77 ••• 00 01" });
+    expect(item.target).toMatchObject({
+      method: "orange_money",
+      phone: "+221 78 ••• 00 99",
+      recipient: "Fatou Fall",
+      changed: true,
+    });
+    expect(JSON.stringify(item)).not.toMatch(/\+221\d/);
+  });
+
+  it("refuses a retry whose recipient changed since it was displayed", async () => {
+    const t = setup();
+    const { payoutId, structureId } = await failedRelease(t);
+    const { client } = await as(t, "moderator");
+    const { version } = (await itemOf(client, payoutId))!.target;
+    // Same masked number and method, approved again: only the approval date differs.
+    await t.run((ctx) =>
+      ctx.db.patch(structureId, {
+        payout: {
+          method: "wave",
+          accountNumber: "+221779990001",
+          holderName: "Awa Diop",
+          phoneVerifiedAt: 1,
+          verifiedAt: Date.now() + 1,
+        },
+      }),
+    );
+    await expectAppError(
+      client.action(api.payoutReview.retry, { payoutId, reason: REASON, target: version }),
+      "CONFLICT",
+      /a changé depuis l'affichage/,
+    );
+    expect((await payoutOf(t, payoutId)).status).toBe("failed");
+  });
+
+  it("writes to the moderators in French", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    await failedRelease(t, "fail");
+    const [alert] = await alerts(t);
+    expect(alert.body).toContain("demande refusée par NabooPay");
+    expect(alert.body).not.toContain("invalid");
+  });
+
+  it("says when more payouts exist than it shows", async () => {
+    const t = setup();
+    const { payoutId } = await failedRelease(t);
+    const { client } = await as(t, "moderator");
+    expect((await client.query(api.payoutReview.list)).truncated).toBe(false);
+    await t.run(async (ctx) => {
+      const { _id, _creationTime, ...row } = (await ctx.db.get(payoutId))!;
+      void _id;
+      void _creationTime;
+      for (let i = 0; i < 50; i++) await ctx.db.insert("payouts", row);
+    });
+    const list = await client.query(api.payoutReview.list);
+    expect(list.toReview).toHaveLength(50);
+    expect(list.truncated).toBe(true);
+    expect(await client.query(api.payoutReview.count)).toBe(51);
   });
 });
 
@@ -682,42 +1119,158 @@ describe("NabooPay support's answer", () => {
     return ids;
   }
 
+  type Answer = {
+    outcome: "paid" | "not_paid";
+    orderId?: string;
+    amount?: number;
+    phoneEnding?: string;
+    unreadableOrder?: boolean;
+  };
+  const settle = (t: T, payoutId: Id<"payouts">, answer: Answer) =>
+    t.action(internal.payouts.settleFromSupport, {
+      payoutId,
+      reference: "ticket 1",
+      amount: NET,
+      phoneEnding: "0001",
+      ...answer,
+    });
+  const released = (t: T, id: Id<"donations">) =>
+    t.run(async (ctx) => (await ctx.db.get(id))?.status);
+
   it("not paid: allows a retry, with every check still applied", async () => {
     const t = setup();
     const { payoutId } = await unknownRelease(t);
-    await t.mutation(internal.payouts.settleFromSupport, {
-      payoutId,
-      outcome: "not_paid",
-      reference: "ticket 1",
-    });
+    expect(await settle(t, payoutId, { outcome: "not_paid" })).toEqual({ status: "failed" });
     const { client } = await as(t, "moderator");
     mock("RECONCILE_AMOUNT", "5000"); // NabooPay lists a paid twin after all
-    expect(
-      (await client.action(api.payoutReview.retry, { payoutId, reason: REASON })).retried,
-    ).toBe(false);
+    expect((await retry(client, payoutId)).retried).toBe(false);
+    // The screen says so instead of offering a retry that would be refused again.
+    expect((await itemOf(client, payoutId))?.retryBlocker).toBe("not_confirmed");
+    await expectAppError(retry(client, payoutId), "CONFLICT", /dernière vérification/);
     mock("RECONCILE_AMOUNT", undefined);
-    expect(
-      (await client.action(api.payoutReview.retry, { payoutId, reason: REASON })).retried,
-    ).toBe(true);
+    await client.action(api.payoutReview.recheck, { payoutId });
+    expect((await retry(client, payoutId)).retried).toBe(true);
     await drain(t);
     expect((await payoutOf(t, payoutId)).status).toBe("completed");
   });
 
-  it("paid: settles the ledger without sending", async () => {
+  it("not paid: works for an order NabooPay cannot show, unless it shows it alive", async () => {
+    const t = setup();
+    const { client } = await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    mock("MODE", "pending");
+    await drain(t);
+    mock("MODE", undefined);
+    await age(t, payoutId);
+    mock("GET_STATUS", "pending");
+    await expect(settle(t, payoutId, { outcome: "not_paid" })).rejects.toThrow("as pending");
+    mock("GET_STATUS", "error");
+    await expect(settle(t, payoutId, { outcome: "not_paid" })).rejects.toThrow("cannot be read");
+    mock("GET_STATUS", "missing");
+    expect(await settle(t, payoutId, { outcome: "not_paid" })).toEqual({ status: "failed" });
+    // Still unreadable: support's answer is enough for a retry to go through.
+    expect((await retry(client, payoutId)).retried).toBe(true);
+    await drain(t);
+    expect((await attemptsOf(t, payoutId)).map((a) => a.outcome)).toEqual([
+      "not_paid",
+      "completed",
+    ]);
+  });
+
+  it.each(["completed", "pending"])(
+    "not paid: is overridden by an order NabooPay reports %s later",
+    async (status) => {
+      const t = setup();
+      const { client } = await as(t, "moderator");
+      const { payoutId } = await queuedRelease(t);
+      mock("MODE", "pending");
+      await drain(t);
+      mock("MODE", undefined);
+      await age(t, payoutId);
+      mock("GET_STATUS", "missing");
+      await settle(t, payoutId, { outcome: "not_paid" });
+      mock("GET_STATUS", status);
+      expect((await retry(client, payoutId)).retried).toBe(false);
+      await drain(t);
+      expect(await attemptsOf(t, payoutId)).toHaveLength(1);
+      expect((await payoutOf(t, payoutId)).status).toBe(
+        status === "pending" ? "pending_review" : "completed",
+      );
+    },
+  );
+
+  it("paid: settles the ledger without sending, and keeps the full answer", async () => {
     const t = setup();
     const { payoutId, donationId } = await unknownRelease(t);
-    const settle = (orderId?: string) =>
-      t.mutation(internal.payouts.settleFromSupport, {
-        payoutId,
-        outcome: "paid",
-        reference: "ticket 1",
-        orderId,
-      });
-    await expect(settle()).rejects.toThrow("orderId is required");
-    await settle("np-1");
+    await expect(settle(t, payoutId, { outcome: "paid" })).rejects.toThrow("orderId is required");
+    orders(["np-1", `completed:${NET}:${PHONE}`]);
+    await settle(t, payoutId, { outcome: "paid", orderId: " np-1 " });
     expect((await payoutOf(t, payoutId)).status).toBe("completed");
     expect(await attemptsOf(t, payoutId)).toHaveLength(1);
-    expect(await t.run(async (ctx) => (await ctx.db.get(donationId))?.status)).toBe("released");
-    await expect(settle("np-1")).rejects.toThrow("only unknown or failed");
+    expect(await released(t, donationId)).toBe("released");
+    const log = await t.run((ctx) => ctx.db.query("auditLog").collect());
+    expect(log.find((r) => r.action === "payout.support_answer")?.details).toMatchObject({
+      outcome: "paid",
+      reference: "ticket 1",
+      orderId: "np-1",
+      orderVerified: true,
+      amount: NET,
+      phoneEnding: "0001",
+      attempts: [1],
+      statusBefore: "unknown",
+    });
+    await expect(settle(t, payoutId, { outcome: "paid", orderId: "np-1" })).rejects.toThrow(
+      "only unknown, failed or pending_review",
+    );
+  });
+
+  it.each<[string, Answer, string]>([
+    ["another amount", { outcome: "not_paid", amount: 4999 }, "amount does not match"],
+    ["another number", { outcome: "not_paid", phoneEnding: "9999" }, "no attempt"],
+    ["too few digits", { outcome: "not_paid", phoneEnding: "1" }, "at least 4 digits"],
+    ["an unknown order", { outcome: "paid", orderId: "typo" }, "cannot be read (404)"],
+    ["an order that did not pay", { outcome: "paid", orderId: "dead" }, "as failed"],
+    ["an order of another amount", { outcome: "paid", orderId: "small" }, "another amount"],
+    ["an order to another number", { outcome: "paid", orderId: "else" }, "another number"],
+  ])("refuses %s", async (_label, answer, message) => {
+    const t = setup();
+    const { payoutId, donationId } = await unknownRelease(t);
+    orders(
+      ["typo", "missing"],
+      ["dead", "failed"],
+      ["small", `completed:10:${PHONE}`],
+      ["else", `completed:${NET}:+221770009999`],
+    );
+    await expect(settle(t, payoutId, answer)).rejects.toThrow(message);
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    expect(await released(t, donationId)).toBe("held");
+    expect(await actions(t)).not.toContain("payout.support_answer");
+  });
+
+  it("refuses an order that belongs to another payout", async () => {
+    const t = setup();
+    const other = await queuedRelease(t);
+    await drain(t);
+    const { providerOrderId } = await payoutOf(t, other.payoutId);
+    const { payoutId, donationId } = await unknownRelease(t);
+    orders([providerOrderId, `completed:${NET}:${PHONE}`]);
+    await expect(
+      settle(t, payoutId, { outcome: "paid", orderId: providerOrderId }),
+    ).rejects.toThrow("already belongs to another payout");
+    expect(await released(t, donationId)).toBe("held");
+  });
+
+  it("paid: never replaces an attempt's own order; a payment made elsewhere is one more line", async () => {
+    const t = setup();
+    const { payoutId } = await failedRelease(t);
+    const [first] = await attemptsOf(t, payoutId);
+    orders(["manual", `completed:${NET}:${PHONE}`]);
+    await settle(t, payoutId, { outcome: "paid", orderId: "manual" });
+    const attempts = await attemptsOf(t, payoutId);
+    expect(attempts.map((a) => [a.outcome, a.orderId])).toEqual([
+      ["failed", first.orderId],
+      ["completed", "manual"],
+    ]);
+    expect((await payoutOf(t, payoutId)).providerOrderId).toBe("manual");
   });
 });

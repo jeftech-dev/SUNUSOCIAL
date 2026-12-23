@@ -385,7 +385,7 @@ describe("drainNext", () => {
 
     // The review resolves as completed on the next poll.
     process.env.MOCK_PAYOUT_GET_STATUS = "completed";
-    await t.action(internal.payouts.pollPendingReview, {});
+    await t.action(internal.payouts.reconcile, { payoutId: payout._id });
     expect((await onlyPayout(t)).status).toBe("completed");
   });
 });
@@ -435,7 +435,7 @@ describe("reconcile", () => {
     const res = await t.action(internal.payouts.reconcile, { payoutId: payout._id });
     expect(res.status).toBe("pending_review");
     const row = await onlyPayout(t);
-    expect(row.status).toBe("pending_review"); // pollPendingReview now owns it
+    expect(row.status).toBe("pending_review"); // the cron keeps checking it
     expect(row.providerOrderId).toBeDefined();
   });
 
