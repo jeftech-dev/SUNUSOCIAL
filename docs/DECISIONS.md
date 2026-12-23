@@ -154,7 +154,9 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 - Every outcome is written to the audit log.
 - Each request sent to NabooPay has its own `payoutAttempts` row (number, wallet, time, outcome, order id), never deleted.
 - A release is sent to the structure's **currently approved** account, read when the money leaves, and waits in the queue while an account change is pending (DT-5). A refund keeps the number the donor proved.
-- A row left `sending` for 15 minutes (dead worker) becomes `unknown` if a request had started, and goes back to the queue otherwise.
+- A row left `sending` for 15 minutes (dead worker) becomes `unknown` if a request had started, and goes back to the queue otherwise. Each such row is released in its own transaction. If its ledger cannot be settled, the row is parked as `unknown` with one alert, is never sent, and is settled by a later check once the data is repaired; the other payouts go on.
+- A payout still in NabooPay's review after `PAYOUT_REVIEW_ALERT_DAYS` alerts the moderators **once**, so that they contact NabooPay. The delay is interim: NabooPay does not document how long a review takes.
+- A completed payout reported as a possible double payment stays listed on `/versements`, in its own section without actions, with every order reference.
 - The order id NabooPay gives is always kept, even when storing its answer fails.
 
 *Re-check and retry by a moderator (rev. 8, `/versements` on the moderation host, PARCOURS G10):*
@@ -241,7 +243,7 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 **DT-8 — Cause statuses:** `pending_review` | `active` | `refused` | `withdrawn` | `closed` | `deleted`, plus the timestamps `submittedAt`, `approvedAt`, `closedAt`, `fundsReleasedAt`.
 
 **DT-34 — The causes feed (public read path).** *(Rev. 4; public since DB-19)*
-- **Who may read.** Anyone, signed in or not: the three queries check no role, and every caller gets the same answer. So they return only what the pages show: the structure's name, commune and region, never its id, contacts, payout account, documents or moderation notes, and no donor identity (only the donor count). A field added to these views becomes public; the exact shape is tested in `convex/causes.test.ts`. Page size stays capped at 48, and a range asked by cursor never returns more than 96 causes: above that, `causes.list` returns none and tells the client to split the range (Convex's own read limits do not apply to such ranges). The banner is the only file served.
+- **Who may read.** Anyone, signed in or not: the three queries check no role, and every caller gets the same answer. So they return only what the pages show: the structure's name, commune and region, never its id, contacts, payout account, documents or moderation notes, and no donor identity (only the donor count). A field added to these views becomes public; the exact shape is tested in `convex/causes.test.ts`. Page size stays capped at 48, and a range asked by cursor never returns more than 96 causes: above that, `causes.list` returns none and tells the client to split the range (Convex's own read limits do not apply to such ranges). A search cannot be split, so its range is **cut** at 96: a page that grew past that while it was open can miss causes until it is reloaded. One page also **scans at most 1,000 causes**: with a filter that few causes match, a page can be short or empty while more follow, and the list goes on from there. The banner is the only file served.
 - **What each role sees on these pages.** Donor: the donor navigation and the donation modal. Structure and hospital: read-only, with a link back to their space and no donate button (the server refuses their donations). Visitor: "Se connecter" and "Créer un compte". After signing in, a donor returns to the page they came from; a structure or hospital always lands in its own space (`afterLoginPath`).
 - **Blood information page** (`/don-de-sang`): static text only. It must not query alerts, hospitals or counts.
 - **Who sees a cause.** The feed, the Coup de cœur slot and "Causes similaires" show only **listed** causes: `active`, from a structure that is `approved` **and not suspended**. The detail page also shows a `closed` cause of such a structure. Everything else reads as "not found" (`causes.get` returns `null`).
@@ -292,6 +294,7 @@ Each row keeps the IP and user-agent when available. Donor login events are kept
 
 **DT-9 — Moderation subdomain.**
 - The same Next.js app serves `moderation.<domain>`. `proxy.ts` (Next 16's middleware) routes by host; the main host returns 404 for `/moderation/*`.
+- `MODERATION_ONLY=1` (build variable, moderation project only) makes a deployment serve the moderation app on **any** host, and nothing of the main app. It covers a `*.vercel.app` address, which does not start with `moderation.`. Any other value is off.
 - Cookies are scoped to each host.
 - The moderation login form signs in with `audience: "moderation"`, and the main form without it; each refuses the other's accounts. The client sets `audience`, so this keeps people on the right form but is not a security boundary: moderator access rests on the role check and the SMS code (`requireRole`).
 
@@ -385,6 +388,8 @@ Flags are advisory; the moderator decides.
 | `MAX_CAUSE_DURATION_DAYS` | `30` | Decided (DB-11) |
 | `MAX_EXTENSION_DAYS` | `30` | Technical cap per extension request |
 | `PROOF_DUE_DAYS` | `7` | Decided (DB-12) |
+| `MIN_PROOF_ITEMS` | `5` | Decided (DB-12) |
+| `PAYOUT_REVIEW_ALERT_DAYS` | `3` | Interim: days in NabooPay review before the moderators are reminded, once (DT-4) |
 | `MIN_DONATION` | `500` | Interim, to be studied with the board (DB-14) |
 | `PLATFORM_FEE_RATE` | `0.02` | SUNUSOCIAL commission, decided by the board on 15/12/2026. The browser only sees this default (it cannot read the Convex variable), so keep the variable unset or equal to it |
 | `REQUIRE_PHASE2_BEFORE_PAYOUT` | `false` | Waiting on the phase 2 definition |

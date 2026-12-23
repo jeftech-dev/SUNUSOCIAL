@@ -325,7 +325,7 @@ SCENARIOS = [
             ]),
             ("Plus de 2 000 000 FCFA", [
                 M("Y", "S", "« Versement en vérification chez NabooPay », le délai peut être de quelques jours"),
-                M("Y", "M", "Le versement apparaît « En vérification » dans le suivi des versements"),
+                M("Y", "M", "Le versement apparaît « En vérification » dans le suivi des versements, avec un seul rappel si la vérification dure plus de 3 jours"),
             ]),
             ("Échec ou réponse inconnue", [
                 M("Y", "Y", "Ne renvoie jamais automatiquement, vérifie d'abord chez NabooPay si l'argent est parti"),

@@ -292,7 +292,7 @@ sequenceDiagram
     Y->>D: Les donateurs voient « Fonds versés à la<br/>structure »
   else Système · Plus de 2 000 000 FCFA
     Y->>S: « Versement en vérification chez NabooPay »,<br/>le délai peut être de quelques jours
-    Y->>M: Le versement apparaît « En vérification » dans<br/>le suivi des versements
+    Y->>M: Le versement apparaît « En vérification » dans<br/>le suivi des versements, avec un seul rappel<br/>si la vérification dure plus de 3 jours
   else Système · Échec ou réponse inconnue
     Y->>Y: Ne renvoie jamais automatiquement, vérifie<br/>d'abord chez NabooPay si l'argent est parti
     Y->>M: Alerte dans le suivi des versements
