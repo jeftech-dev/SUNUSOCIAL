@@ -1130,6 +1130,54 @@ describe("the cron checks", () => {
     expect(await alerts(t)).toHaveLength(1);
   });
 
+  it("parks a paid payout whose ledger cannot be settled, even if this claim sent nothing", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId, causeId, structureId } = await failedRelease(t);
+    // The only order finally paid, but two proof deadlines for one release stop it from being settled.
+    await t.run(async (ctx) => {
+      const [one] = await ctx.db
+        .query("payoutAttempts")
+        .filter((q) => q.eq(q.field("payoutId"), payoutId))
+        .collect();
+      await ctx.db.patch(one._id, { outcome: "completed" });
+      const row = { causeId, structureId, reason: "release" as const, dueAt: 1, enforced: true };
+      await ctx.db.insert("proofDeadlines", row);
+      await ctx.db.insert("proofDeadlines", row);
+    });
+    await claimLongAgo(t, payoutId);
+    const before = (await alerts(t)).length;
+    await t.mutation(internal.payouts.parkStaleClaim, { payoutId });
+    const [one] = await attemptsOf(t, payoutId);
+    expect(await payoutOf(t, payoutId)).toMatchObject({
+      status: "unknown",
+      providerOrderId: one.orderId,
+    });
+    expect(await alerts(t)).toHaveLength(before + 1);
+    await drain(t);
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    expect(await attemptsOf(t, payoutId)).toHaveLength(1);
+  });
+
+  it("parks an old row without a claim date: nobody knows whether it was sent", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    await t.run((ctx) =>
+      ctx.db.patch(payoutId, {
+        status: "sending",
+        claimedAt: undefined,
+        createdAt: Date.now() - 20 * 60_000,
+      }),
+    );
+    await t.mutation(internal.payouts.parkStaleClaim, { payoutId });
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    expect(await alerts(t)).toHaveLength(1);
+    await drain(t);
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    expect((await attemptsOf(t, payoutId)).map((a) => a.outcome)).toEqual(["unknown"]);
+  });
+
   it("does not park a claim that is still fresh", async () => {
     const t = setup();
     const { payoutId } = await queuedRelease(t);
