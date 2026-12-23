@@ -2,7 +2,7 @@
 // Only active causes from verified structures are listed (DT-34). `list`, `featured` and `get` are
 // public (DB-19): anyone can call them, so they return only what the two pages show.
 
-import { paginationOptsValidator, type OrderedQuery } from "convex/server";
+import { type OrderedQuery, type PaginationResult, paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 import { ALMOST_REACHED_PERCENT, endConditionOf, percentOf } from "../lib/causes";
@@ -42,7 +42,7 @@ export const MAX_PAGE_SIZE = 48;
  */
 export const MAX_RANGE_SIZE = 2 * MAX_PAGE_SIZE;
 /** Most causes scanned for one page of a filter that few causes match. */
-const MAX_ROWS_READ = 1000;
+export const MAX_ROWS_READ = 1000;
 /** Longest search text kept; Convex search also caps the number of terms. */
 const MAX_SEARCH_LENGTH = 100;
 const SIMILAR_COUNT = 3;
@@ -97,6 +97,17 @@ function feedQuery(
   return ordered;
 }
 
+/**
+ * Keeps one answer within MAX_RANGE_SIZE. Too large a range gets no causes (nor their structures and
+ * banners): `usePaginatedQuery` answers `SplitRequired` by asking for the two halves. Searches have no
+ * split cursor (Convex caps them at 1,024 results), so those are cut.
+ */
+export function boundRange<T>(result: PaginationResult<T>): PaginationResult<T> {
+  if (result.page.length <= MAX_RANGE_SIZE) return result;
+  if (result.splitCursor) return { ...result, page: [], pageStatus: "SplitRequired" };
+  return { ...result, page: result.page.slice(0, MAX_RANGE_SIZE) };
+}
+
 /** The causes feed, paginated for `usePaginatedQuery`. Public. */
 export const list = query({
   args: {
@@ -107,26 +118,22 @@ export const list = query({
   },
   handler: async (ctx, args) => {
     const text = (args.query ?? "").trim().slice(0, MAX_SEARCH_LENGTH);
-    const result = await feedQuery(ctx, {
-      category: args.category,
-      filter: args.filter,
-      text,
-    }).paginate({
-      ...args.paginationOpts,
-      numItems: Math.min(Math.max(args.paginationOpts.numItems, 1), MAX_PAGE_SIZE),
-      maximumRowsRead: MAX_ROWS_READ,
-    });
-
-    // Too large a range gets no causes (nor their structures and banners): `usePaginatedQuery` answers `SplitRequired` by asking for the
-    // two halves. Searches have no split cursor (Convex caps them at 1,024 results): cut those.
-    if (result.page.length > MAX_RANGE_SIZE && result.splitCursor) {
-      return { ...result, page: [], pageStatus: "SplitRequired" as const };
-    }
+    const result = boundRange(
+      await feedQuery(ctx, {
+        category: args.category,
+        filter: args.filter,
+        text,
+      }).paginate({
+        ...args.paginationOpts,
+        numItems: Math.min(Math.max(args.paginationOpts.numItems, 1), MAX_PAGE_SIZE),
+        maximumRowsRead: MAX_ROWS_READ,
+      }),
+    );
 
     // A page can come back shorter than asked when a structure is no longer verified.
     const structureOf = structureLoader(ctx);
     const page: CauseCardView[] = [];
-    for (const cause of result.page.slice(0, MAX_RANGE_SIZE)) {
+    for (const cause of result.page) {
       const structure = await structureOf(cause.structureId);
       if (isListed(cause, structure) && structure) {
         page.push(await toCardView(ctx, cause, structure));
