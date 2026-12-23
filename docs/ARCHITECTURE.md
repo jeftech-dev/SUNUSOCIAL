@@ -97,7 +97,7 @@ No sandbox keys yet (SUNUSOCIAL's account is pending, `BOARD_QUESTIONS.md` E1), 
 
 **Still to ask NabooPay** (with SUNUSOCIAL, part E1): whether escrow has a release API (DT-3), whether payouts have fees, whether a payout reported `failed` or `cancelled` can still be paid and how soon a payout appears in `GET /payouts` (DT-4 retry), and whether the 2,000,000 XOF manual-review threshold can be raised for a verified account.
 
-**To set up once the account exists:** register `https://<deployment>.convex.site/payments/naboopay/webhook` (webhook **v2**) in the dashboard (Settings → Integration → Webhooks), then `npx convex env set` `NABOOPAY_CHECKOUT_KEY`, `NABOOPAY_WEBHOOK_SECRET` and `PAYMENT_PROVIDER=naboopay`.
+**To set up on a new deployment** (`DEPLOYMENT.md` 4.3): register `https://<deployment>.convex.site/payments/naboopay/webhook` (webhook **v2**) in the dashboard (Settings → Integration → Webhooks), then `npx convex env set` `NABOOPAY_CHECKOUT_KEY`, `NABOOPAY_WEBHOOK_SECRET` and `PAYMENT_PROVIDER=naboopay`.
 
 ### 3.6 SMS & notifications
 - **Purpose:** one `otp` module (donor signup verification, org/hospital/moderator 2FA, donor password reset) and `notify.send` (in-app + SMS + email).

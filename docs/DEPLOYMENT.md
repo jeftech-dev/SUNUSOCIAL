@@ -1,0 +1,244 @@
+# Deployment runbook
+
+How to put SUNUSOCIAL into production, run it, and roll it back. Written for someone who has never worked on the project. What is still open before launch is in `PRODUCTION_LAUNCH.md`; the reasons behind the rules are in `DECISIONS.md`.
+
+**⚠ Unverified** marks a step that nobody has run yet against the real service. Check it as you go, then remove the mark.
+
+## 1. What runs where
+
+| Piece | Service | Content |
+|---|---|---|
+| Backend | One Convex deployment | Database, files, functions, scheduled jobs, NabooPay webhook |
+| Main site | Vercel project `sunusocial` | Visitors, donors, structures, hospitals |
+| Moderation site | Vercel project `sunusocial-moderation` | Same repository, moderators only |
+| Payments | NabooPay | Checkouts, and payouts from SUNUSOCIAL's merchant account |
+| SMS | Orange SMS API | Sign-in codes, notifications, blood alerts |
+| Email | Resend | Password links, organisation notifications |
+
+Both sites talk to the same Convex deployment. Moderation is separated by host name (`proxy.ts`): a host starting with `moderation.`, or a deployment built with `MODERATION_ONLY=1`, serves the moderation app and nothing else. Every other host answers 404 for moderation pages.
+
+## 2. Before any command: which deployment am I touching?
+
+**The word "prod" is a trap.** In the team's current Convex project, the CLI calls the **test** deployment (`fortunate-barracuda-127`) "prod". It is not SUNUSOCIAL's production, but it holds live NabooPay keys. `peaceful-guineapig-563` is a developer's personal deployment. The real production is a **new** deployment, in a new project under the client's Convex team.
+
+- Name the deployment in full: `--deployment <name>`, not `--prod`, for `convex env`, `run`, `data`, `logs` and `export`.
+- `npx convex deploy` has no such option. It goes to the default production deployment of the project in `CONVEX_DEPLOYMENT`, or to the one `CONVEX_DEPLOY_KEY` belongs to. Run it with `--dry-run` first, and stop if the URL it prints is not the one you expect.
+- Without an option, the other commands act on your personal dev deployment.
+- `npx vercel` acts on the project linked in `.vercel/`. Read `projectName` in `.vercel/project.json` first.
+- `npx convex env list --names-only` lists the variables without their values. Never paste values into a chat, a ticket or a commit.
+
+## 3. Accounts to have first
+
+All of them belong to SUNUSOCIAL (`PRODUCTION_LAUNCH.md` section 1b). Nothing from the test setup is reused.
+
+| Account | What you need from it | Status of our knowledge |
+|---|---|---|
+| Domain `sunusocial.sn` | Access to its DNS records | ⚠ Not registered yet |
+| Convex team | A new project and its production deployment | |
+| Vercel team | Two projects | |
+| NabooPay merchant | Verified account, a key with the `checkout` scope, a key with the `payout` scope, a webhook secret, a funded `main` account | Tested with the team's account only |
+| Orange developer | SMS subscription for Senegal, client id and secret, an SMS bundle, the approved sender name | ⚠ No real SMS sent yet |
+| Resend | A verified sending domain and an API key | ⚠ No real email sent yet |
+| GitHub | Access to the repository, and who owns it | To confirm |
+
+People to name before starting: who holds each account, who the first moderator is (name, email, mobile number), and who can approve a rollback.
+
+## 4. Set up production
+
+Work from a **clean checkout of the commit to release**, never from a working copy: a local change (a test amount, for example) would go live without anyone seeing it.
+
+```bash
+git clone <repo-url> sunusocial-release && cd sunusocial-release
+git checkout <release commit> && git status --short     # must print nothing
+npm ci
+npm run lint && npm run typecheck && npm test
+```
+
+### 4.1 Convex
+
+1. In the client's Convex team, create a project. Note the name of its **production** deployment: `<PROD>` below. Its two addresses are `https://<PROD>…convex.cloud` (functions) and `https://<PROD>…convex.site` (webhook); copy both from the dashboard, since the address can include a region.
+2. Log in with an account of that team (`npx convex login`), and point the checkout at the new project. Check with `npx convex env list --names-only --deployment <PROD>`: on a new deployment the list is empty.
+3. **Set the variables before the first deploy**, `APP_ENV=production` first (see the warning in section 6). `npx convex env set NAME --deployment <PROD>` asks for the value, which keeps secrets out of the shell history. The list is in section 5.
+4. Generate fresh sign-in keys: `npx @convex-dev/auth --deployment-name <PROD> --web-server-url https://sunusocial.sn`. It sets `JWT_PRIVATE_KEY`, `JWKS` and `SITE_URL`. It may also offer to edit files: refuse, and check that `git status` is still clean. ⚠ Unverified on a new deployment.
+5. Generate `OTP_HASH_SECRET` with `openssl rand -hex 32`. Never copy it, or the sign-in keys, from another deployment.
+6. Deploy: `npx convex deploy --dry-run`, check the URL, then `npx convex deploy`.
+7. Check: `npx convex data --deployment <PROD>` lists the tables, all empty, and `npx convex logs --deployment <PROD> --history 50` shows the scheduled jobs without errors.
+
+Never run `seed:run` there. It is refused when `APP_ENV=production`.
+
+### 4.2 Vercel
+
+Create two projects from the repository, with the same framework preset (Next.js) and the default build command.
+
+| | Main | Moderation |
+|---|---|---|
+| Domain | `sunusocial.sn` | `moderation.sunusocial.sn` |
+| `NEXT_PUBLIC_CONVEX_URL` | production `.convex.cloud` address | same |
+| `NEXT_PUBLIC_WHATSAPP_NUMBER` | if known | same |
+| `MODERATION_ONLY` | **never** | `1` |
+
+- With a `moderation.` domain, the host name alone is enough. `MODERATION_ONLY=1` also covers the project's own `*.vercel.app` address, which would otherwise serve the main site.
+- Variables are read when the site is **built**. After changing one, deploy again.
+- Vercel shows the DNS records to add for each domain (Settings → Domains). Copy them exactly.
+- **The GitHub integration has only built previews so far.** Do not assume that a merge updates production: deploy from the clean checkout, once per project.
+
+```bash
+npx vercel link            # choose the project, then check .vercel/project.json
+npx vercel deploy --prod   # main first, then link and deploy the moderation project
+```
+
+In the project settings, set the variables for the Production environment. Do not give previews the production Convex address.
+
+### 4.3 NabooPay
+
+1. Dashboard → Settings → Integration: create the two keys, one scope each, and set them in Convex.
+2. Register the webhook, version **v2**, on `https://<PROD>…convex.site/payments/naboopay/webhook`, and set its secret as `NABOOPAY_WEBHOOK_SECRET`.
+3. Check that an unsigned call is refused: `curl -i -X POST <webhook URL> -d '{}'` must answer `401`.
+4. Fund the `main` account: payouts leave from it.
+
+An organisation that NabooPay has not verified is limited to 200,000 XOF per month. A payout above 2,000,000 XOF goes to their manual review.
+
+### 4.4 Orange SMS
+
+1. In the Orange developer portal, open the application ("MyApps") subscribed to the SMS API for Senegal, and buy a bundle.
+2. Set `SMS_PROVIDER=orange`, `ORANGE_SMS_CLIENT_ID` and `ORANGE_SMS_CLIENT_SECRET`.
+3. Leave `ORANGE_SMS_SENDER_NAME` unset until Orange has approved the name: an unapproved name is refused.
+4. ⚠ Unverified: the first real SMS. Ask for a donor sign-up code and check on the phone that it arrives, with correct accents, as a single message. Then look at what the portal billed.
+
+There is no automatic alert when the bundle runs low. Look at the balance in the portal, and for `Orange SMS send answered 403` in the logs.
+
+### 4.5 Resend
+
+1. Add the sending domain and copy its DNS records exactly. Resend recommends a subdomain (for example `notifications.sunusocial.sn`); verification can take from minutes to 72 hours.
+2. Set `RESEND_API_KEY` and `EMAIL_FROM`. The address must belong to the verified domain: if only the subdomain is verified, send from the subdomain.
+3. ⚠ Unverified: the first real email is the moderator's invitation below.
+
+### 4.6 First moderator
+
+```bash
+npx convex run admin:createModerator '{"name": "<name>", "email": "<email>", "phone": "+221XXXXXXXXX"}' --deployment <PROD>
+```
+
+The person receives a link, valid 30 minutes, to choose a password. Every login then sends a code to that phone, so a wrong number locks the account. There is no public moderator sign-up.
+
+### 4.7 Smoke test (real money, small amounts)
+
+Agree on the amounts and the phones first. Stop at the first failure.
+
+1. `/`, `/causes` and `/don-de-sang` load without an account. `/profil`, `/sang`, `/structure` and `/hopital` ask for login. `/moderation` is a 404 on the main site.
+2. On the moderation site, the moderator logs in with the SMS code. `/causes` is not served there.
+3. Donor sign-up with a real SMS code.
+4. Structure sign-up, with its document: the upload only works from the exact `SITE_URL` address. The moderator approves it, then one cause.
+5. A donation of the minimum amount: the payment page opens, the donation is confirmed, and the cause shows the net amount (475 for 500 sent).
+6. Release to a **Wave** number, then to an **Orange Money** number different from the donor's. ⚠ Orange Money payouts are unverified: the only one tried stayed in review.
+7. One refund.
+8. `/versements` on the moderation site is empty, and the logs show no error.
+
+Then remove the test cause and accounts, or keep them if the money must stay traceable.
+
+## 5. Environment variables
+
+Read from the code on 2026-12-23. "Convex" is set with `npx convex env set`, "Vercel" in the settings of the project named, and is fixed at build time.
+
+### Required in production
+
+| Variable | Where | Without it | Provided by |
+|---|---|---|---|
+| `APP_ENV` = `production` | Convex | Treated as `development`: see section 6 | Us |
+| `PAYMENT_PROVIDER` = `naboopay` | Convex | Default `mock`, refused in production | Us |
+| `NABOOPAY_CHECKOUT_KEY` | Convex | No donation can start | Client, NabooPay |
+| `NABOOPAY_PAYOUT_KEY` | Convex | No payout or balance check | Client, NabooPay |
+| `NABOOPAY_WEBHOOK_SECRET` | Convex | Payment confirmations are refused | Client, NabooPay |
+| `SMS_PROVIDER` = `orange` | Convex | Default `console`, refused in production | Us |
+| `ORANGE_SMS_CLIENT_ID`, `ORANGE_SMS_CLIENT_SECRET` | Convex | No SMS, so no sign-up and no organisation login | Client, Orange |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Convex | Emails fail, including moderator invitations | Client, Resend |
+| `SITE_URL` | Convex | No password link, no upload, no payment return page | Us, the main address, no trailing slash |
+| `MODERATION_SITE_URL` | Convex | Falls back to `SITE_URL`: moderators get a dead link | Us, the moderation address |
+| `JWT_PRIVATE_KEY`, `JWKS` | Convex | Nobody can sign in | Generated (4.1) |
+| `OTP_HASH_SECRET` | Convex | Codes fail in production | Generated (4.1) |
+| `NEXT_PUBLIC_CONVEX_URL` | Vercel, main and moderation, at build | The site has no backend | Convex dashboard |
+
+### Optional
+
+| Variable | Where | Default | Use |
+|---|---|---|---|
+| `MODERATION_ONLY` | Vercel, moderation only, at build | off | `1`: serves the moderation app on any host. Any other value is off |
+| `NEXT_PUBLIC_CONVEX_SITE_URL` | Vercel, at build | Derived from `NEXT_PUBLIC_CONVEX_URL` | ⚠ Set it if an organisation's upload fails to find its address |
+| `NEXT_PUBLIC_WHATSAPP_NUMBER` | Vercel, at build | WhatsApp buttons hidden | Provided by the board |
+| `ORANGE_SMS_SENDER_NAME` | Convex | Orange's default sender | Once approved |
+| `SMS_DAILY_CAP` | Convex | 1000 | Codes per 24 h to signed-out people (interim) |
+| `MIN_DONATION` | Convex | 500 | Leave unset: see section 6 |
+| `PLATFORM_FEE_RATE` | Convex | 0.02 | Leave unset, or equal to the default |
+| `MAX_CAUSE_DURATION_DAYS`, `MAX_EXTENSION_DAYS`, `PROOF_DUE_DAYS`, `MIN_PROOF_ITEMS`, `SESSION_TOTAL_DAYS` | Convex | 30, 30, 7, 5, 7 | Product rules (`DECISIONS.md` §3) |
+| `PAYOUT_REVIEW_ALERT_DAYS` | Convex | 3 | Days in NabooPay review before moderators are reminded (interim) |
+| `REQUIRE_PHASE2_BEFORE_PAYOUT` | Convex | `false` | Read, but nothing uses it yet (DT-31) |
+
+### Not for production
+
+| Variable | Use |
+|---|---|
+| `CONVEX_DEPLOYMENT`, `CONVEX_DEPLOY_KEY` | Read by the Convex CLI on your machine, to choose the target |
+| `MOCK_PAYOUT_MODE`, `_BALANCE`, `_ORDERS`, `_GET_STATUS`, `_LIST_MODE`, `_RECONCILE_AMOUNT`, `_RECONCILE_STATUS`, `_RECONCILE_DECOY_AMOUNT` | Simulated payouts, read by the mock provider only |
+| `E2E_DONOR_PHONE`, `E2E_DONOR_PASSWORD`, `E2E_CAUSE_ID`, `E2E_BROWSER_CHANNEL`, `CI` | Playwright tests |
+| `CONVEX_SITE_URL`, `NODE_ENV` | Set by Convex and Next.js. Do not set them |
+
+## 6. Things that have already caused trouble
+
+- **Without `APP_ENV=production`, a missing setting is not refused.** The app silently falls back to simulated payments, prints SMS codes and emails in the logs instead of sending them, and uses a public development key for the codes. `seed:run` is also allowed. Nothing on screen says so. Check it after every environment change: `npx convex env get APP_ENV --deployment <PROD>`.
+- **The browser only knows the default product rules.** It cannot read Convex variables, so a different `MIN_DONATION` or `PLATFORM_FEE_RATE` makes the form disagree with the server. To change a rule, change its default in `lib/config.ts` and release. Do not set these on Vercel: they would not reach the browser.
+- **Organisation sign-up uploads only work from `SITE_URL`**, exactly. An alias of the site loads, but the upload is refused.
+- **Order: Convex first, then Vercel.** A new site needs the new functions, and the old site must keep working with them for the few minutes in between.
+- **Deploy while no payout is being sent.** On `/versements`, nothing should show "Envoi en cours". Otherwise wait a minute: a payout normally takes seconds.
+- **Deploying to a deployment with live keys can move money.** The scheduled jobs start at once and send whatever is queued. Look at the payouts first: `npx convex data payouts --deployment <name>`.
+
+## 7. Releasing a new version
+
+1. The change is merged and CI is green. Production is released from `main`, which only the repository owner merges into.
+2. Take a backup: `npx convex export --deployment <PROD> --include-file-storage --path <folder outside the repository>`. It holds personal and health data: store it encrypted and delete it when it is no longer needed.
+3. Clean checkout, `npx convex deploy --dry-run`, check the target, look at the payouts (section 6).
+4. Deploy Convex, then the main site, then the moderation site.
+5. Check the public pages, one login on each site, `/versements`, and the logs for ten minutes.
+
+## 8. Rolling back
+
+- **A site only:** `npx vercel rollback <previous deployment URL>` in the right project. It is immediate, but it does not restore variables, and later deployments may no longer take the domain automatically until you promote one.
+- **The functions:** check out the previous release in a clean folder and deploy it. ⚠ Unverified. Convex refuses a schema that no longer fits the stored data, so a release that added required fields cannot simply be undone: fix forward instead.
+- **Never go back before commit `6b969c9`.** Older versions could send a payout twice after a timeout.
+- **Money problem:** to stop payouts at once, remove `NABOOPAY_PAYOUT_KEY` in Convex. The worker can then no longer read the balance, so it sends nothing and queued payouts wait. Payouts cannot be checked with NabooPay either until the key is back. ⚠ Unverified as a procedure.
+- **Data:** a restore replaces recent donations with older ones, while the money has really moved. Do not restore without comparing with NabooPay first.
+
+## 9. A payout is stuck
+
+Moderators see it on `/versements` and get a message. The full rules are in `DECISIONS.md` DT-4. **Never send the money by hand while the outcome is unknown.**
+
+| On screen | Meaning | What to do |
+|---|---|---|
+| Échoué | NabooPay did not pay | Fix the cause (number, balance), then "Relancer" with a reason |
+| En vérification chez NabooPay | Their manual review | Wait. After 3 days moderators are reminded to contact NabooPay |
+| Résultat inconnu | The money may have left | "Vérifier". If nothing changes, write to NabooPay support |
+| Section "Signalés comme possibles doubles paiements" | Two sends may have paid | Write to NabooPay support with both references |
+| Message "n'a pas pu être enregistré" | Paid, but our books could not be updated | Read the Convex logs and fix the data. It then settles by itself at the next check |
+
+When NabooPay support has answered **in writing**, record it. This sends no money. `amount` and the last four digits of the number protect against a wrong id.
+
+```bash
+# They confirm that nothing was paid: a moderator can then use "Relancer"
+npx convex run payouts:settleFromSupport '{"payoutId": "<payout id>", "amount": <amount>, "phoneEnding": "<last 4 digits>", "outcome": "not_paid", "reference": "<ticket>"}' --deployment <PROD>
+
+# They confirm that it was paid, with their order id
+npx convex run payouts:settleFromSupport '{"payoutId": "<payout id>", "amount": <amount>, "phoneEnding": "<last 4 digits>", "outcome": "paid", "orderId": "<order id>", "reference": "<ticket>"}' --deployment <PROD>
+```
+
+If NabooPay's API cannot show the order, the command refuses. Add `"unreadableOrder": true` only if support's answer names that exact order.
+
+## 10. After launch
+
+1. **Settle the test deployment first.** It holds real payouts, one of them in review at NabooPay since 19 November. Export it, and close every open payout and held donation before deleting anything.
+2. Delete the test Convex deployment and the test Vercel projects. Deletion is permanent.
+3. Revoke the test NabooPay keys and its webhook, and every credential the team has seen: NabooPay, Orange and Resend keys, Convex deploy keys, Vercel tokens.
+4. To rotate a production secret, create the new one, set it in Convex, test, then revoke the old one. A new `NABOOPAY_WEBHOOK_SECRET` refuses payment confirmations until both sides match. A new `JWT_PRIVATE_KEY` and `JWKS` signs everyone out, and a new `OTP_HASH_SECRET` voids the codes already sent.
+5. Give the client the list of accounts, their owners and the recovery contacts.
+
+## Sources
+
+Convex: [CLI](https://docs.convex.dev/cli), [backup and restore](https://docs.convex.dev/database/backup-restore), [Convex Auth manual setup](https://labs.convex.dev/auth/setup/manual). Vercel: [instant rollback](https://vercel.com/docs/instant-rollback), [custom domains](https://vercel.com/docs/domains/working-with-domains/add-a-domain). Resend: [add a domain](https://resend.com/docs/add-a-domain), [verification problems](https://resend.com/docs/knowledge-base/what-if-my-domain-is-not-verifying). NabooPay: `.claude/skills/naboopay` and `ARCHITECTURE.md` §3.4. Orange: `PRODUCTION_LAUNCH.md` section 3.

@@ -1,6 +1,27 @@
 # Production launch plan
 
-Status as of 2026-12-20. Written after the board answered the open questions (15/12/2026). `DECISIONS.md` stays authoritative for decisions; this file is the checklist to reach production.
+Status as of 2026-12-23. Written after the board answered the open questions (15/12/2026). `DECISIONS.md` stays authoritative for decisions; this file is the checklist to reach production, and `DEPLOYMENT.md` is the step-by-step runbook.
+
+## 0. Where we are
+
+**Done:** PR1 to PR5 are merged into `dev` and run on the test deployment. PR6 (`infra/prod-deploy-docs`) brings the moderation-only mode, the runbook and this update.
+
+| Gate | State |
+|---|---|
+| 1 Donation form | Closed |
+| 2 Commission 2 % | PR merged. Open: the real payment, postponed by the owner to the end |
+| 3 Orange SMS | PR merged. Open: one real SMS |
+| 4 Visitor access | Closed |
+| 5 Payout retry | PR merged. Open: one real Orange Money payout, to a number other than the donor's |
+| 6 Infra and docs | Closes when PR6 is merged. The default minimum is 500 and no TEMP code is left |
+
+**Open before launch:**
+- a real SMS and a real email;
+- a real Orange Money payout, and the one that has been in NabooPay review since 19 November;
+- NabooPay's answers: are `failed` and `cancelled` final, and how soon is a payout listed;
+- the handover of the client's accounts (section 1b), including the domain;
+- the home page, still temporary, with its "Version de développement" badge;
+- the board's validation of the `/don-de-sang` wording (`BOARD_QUESTIONS.md` Q10).
 
 ## 1. Decisions taken
 
@@ -34,7 +55,7 @@ Everything running today uses the **team's own accounts and credentials**: the p
 | Moderator and admin accounts | test moderator `modo@modo.com` | real moderator identities created with `admin:createModerator` on the production deployment |
 
 Rules for the handover:
-- Secrets are never sent in chat, WhatsApp or commits. They are entered by the client (or a team member with the client present) straight into `npx convex env set --prod` and the Vercel project settings, or shared through a password manager.
+- Secrets are never sent in chat, WhatsApp or commits. They are entered by the client (or a team member with the client present) straight into `npx convex env set NAME --deployment <production>` and the Vercel project settings, or shared through a password manager.
 - Use one account owner per service and record who it is. Keep a short list of recovery contacts.
 - After launch, rotate any credential the team ever saw, and delete the test deployment together with the test keys.
 - Because the test keys are the team's, a live test payment during the campaign moves the team's money, not the client's. Production must be re-tested with the client's keys (smoke test in section 5).
@@ -46,7 +67,9 @@ Rules for the handover:
 3. **Resend account.** Add the SPF/DKIM DNS records once the domain exists.
 4. **NabooPay live account.** Confirm the live keys, fund the payout balance, register the webhook on the new production Convex URL.
 
-## 3. Code work (branch `feat/donor-pays-fees`)
+## 3. Code work
+
+Items 1 to 6 and 8 are written; what each still needs outside the code is in section 0.
 
 1. Commission 2 %: set `PLATFORM_FEE_RATE`, make the donation panel show both fee lines (NabooPay 3 %, SUNUSOCIAL 2 %), check the client-side config reads the rate, update `DECISIONS.md`, `PARCOURS.md` and the tests that assume `platformFee = 0`. `grossFromNet` already handles a platform rate (100 received → 105 sent at 5 %).
 2. **Orange SMS provider** in `lib/sms/` (written, with mocked tests; behaviour in `DECISIONS.md` DT-29. Still to do: one real send, gate 3):
@@ -57,20 +80,22 @@ Rules for the handover:
    - These facts come from Orange's Africa and Middle East guide, not a Senegal-specific page, so confirm with a real send.
    - Remove the production refusal of non-console providers in `lib/config.ts` only for the implemented provider.
 3. **Public visitor pages** (written; `DECISIONS.md` DB-19 and DT-34): `/causes` and `/causes/[id]` work without a session, `/profil`, `/sang`, `/structure`, `/hopital` stay protected, and `/don-de-sang` is the public blood information page. Still to do: the board validates the wording of that page (`BOARD_QUESTIONS.md` Q10), and `/` is still the temporary landing page ("Version de développement" badge), to replace before launch.
-4. Set the default `minDonation` back to 500 in `lib/config.ts` (the 100 value is a TEMP test change that must never be committed) and remove the `MIN_DONATION` variable from the new deployment.
-5. Commit the local infra changes: `MODERATION_ONLY` in `proxy.ts`, `.vercel` in `.gitignore`.
-6. Open the PR. There is no `integration` branch any more and `CLAUDE.md` forbids PRs into `dev` during the integration phase, so the target must be confirmed first. Commits: author `3am.mouha`, no AI attribution, never merge.
+4. *(Done.)* The default `minDonation` is 500 in `lib/config.ts`. Leave `MIN_DONATION` unset on the new deployment.
+5. *(Done, PR6.)* `MODERATION_ONLY` in `proxy.ts`, `.vercel` in `.gitignore`.
+6. PRs go into `dev`. By the repository owner's authorization of 2026-12-22, the assistant may merge PRs into `dev`, and only into `dev`, once CI is green and the review agent has no open findings; never into `main`. Merges are normal merge commits authored as `3am.mouha`, with no AI attribution.
 7. Finish the live test campaign with the new fee model (see `PARCOURS.md`): new form, goal closing on the net, proof flow, refunds, the remaining blood branches, forged webhook (401), abandoned payment, 375 px layout.
-8. Write the deployment runbook and the environment variable table (below).
+8. *(Done, PR6.)* Deployment runbook and environment variable table: `DEPLOYMENT.md`.
 
 ## 4. Risks to close before launch
 
 - **Orange Money payouts are unverified.** In the test deployment an Orange release payout stayed `pending_review` (the cause was never determined: Orange-side, or the same number as the donor). Wave payouts worked. Before launch, run an Orange Money payout to a number different from the donor's.
-- **Payouts with an unknown outcome need NabooPay support.** Moderators can re-check any stuck payout and retry a failed one from `/versements` (DT-4), but only when NabooPay proves that nothing was paid. After a timeout or a 5xx that NabooPay does not list, ask support in writing, then record the answer: `npx convex run payouts:settleFromSupport '{"payoutId": "…", "amount": 5000, "phoneEnding": "4567", "outcome": "not_paid", "reference": "…"}'` (with `"outcome": "paid"` and `"orderId"` if it was paid). To ask NabooPay before launch: are `failed` and `cancelled` final, and how soon is a payout listed?
+- **Payouts with an unknown outcome need NabooPay support.** Moderators can re-check any stuck payout and retry a failed one from `/versements` (DT-4), but only when NabooPay proves that nothing was paid. After a timeout or a 5xx that NabooPay does not list, ask support in writing, then record the answer with `payouts:settleFromSupport` (`DEPLOYMENT.md` section 9). To ask NabooPay before launch: are `failed` and `cancelled` final, and how soon is a payout listed?
 - Bundle exhaustion: blood-alert fan-out uses the most SMS. There is no automatic check: the balance API's answer format is not confirmed. Until it is, watch the balance in the Orange portal, and look for `Orange SMS send answered 403` in the Convex logs.
 - `/connexion` does not redirect signed-in users (minor).
 
 ## 5. Launch day
+
+Summary; every step is detailed in `DEPLOYMENT.md`.
 
 1. Create a new Convex production deployment. Generate fresh `JWT_PRIVATE_KEY`, `JWKS`, `OTP_HASH_SECRET`; set the variables in the table below.
 2. Create the Vercel projects (main site and moderation host), attach `sunusocial.sn` and `moderation.sunusocial.sn`, deploy from the merged commit (not from a working copy).
@@ -81,23 +106,15 @@ Rules for the handover:
 
 ## 6. Production environment (names only, never commit values)
 
-| Variable | Value |
-|---|---|
-| `APP_ENV` | `production` (needs a real SMS provider and Resend, or the app refuses to start) |
-| `PAYMENT_PROVIDER` | `naboopay` |
-| `SMS_PROVIDER` | `orange` |
-| `ORANGE_SMS_CLIENT_ID`, `ORANGE_SMS_CLIENT_SECRET`, `ORANGE_SMS_SENDER_NAME` | from the Orange developer portal. Leave the sender name unset until Orange has approved it |
-| `RESEND_API_KEY`, `EMAIL_FROM` | from Resend, with the verified domain |
-| `NABOOPAY_CHECKOUT_KEY`, `NABOOPAY_PAYOUT_KEY`, `NABOOPAY_WEBHOOK_SECRET` | live account |
-| `PLATFORM_FEE_RATE` | `0.02` (Convex and the Vercel build) |
-| `SITE_URL`, `MODERATION_SITE_URL` | `https://sunusocial.sn`, `https://moderation.sunusocial.sn` |
-| `JWT_PRIVATE_KEY`, `JWKS`, `OTP_HASH_SECRET` | newly generated for production, never copied from the test deployment |
-| `MIN_DONATION` | not set (default 500) |
-| Vercel: `NEXT_PUBLIC_CONVEX_URL` (and the Convex site URL variable the app reads) | the new deployment |
+The complete table, checked against the code, is in `DEPLOYMENT.md` section 5. Points to remember:
+
+- `APP_ENV=production` comes first: without it, simulated payments and console SMS are accepted.
+- Leave `MIN_DONATION` and `PLATFORM_FEE_RATE` unset. The browser only knows the defaults (500 and 2 %).
+- `JWT_PRIVATE_KEY`, `JWKS` and `OTP_HASH_SECRET` are generated for production, never copied from the test deployment.
 
 ## 7. Roadmap (diagrams: open in a Markdown preview with Mermaid, or paste into mermaid.live)
 
-Assumptions: one developer, working days only (Dec 25 and Jan 1 excluded), start Monday 2026-12-21. PRs go into `dev` and the repository owner merges them (confirmed 2026-12-20: the `integration` branch no longer exists, `dev` is the test deployment's line, and the team is one developer plus the assistant). A step starts only when the previous gate is closed.
+Assumptions: one developer, working days only (Dec 25 and Jan 1 excluded), start Monday 2026-12-21. PRs go into `dev` and are merged under the rule of section 3, item 6 (confirmed 2026-12-20: the `integration` branch no longer exists, `dev` is the test deployment's line, and the team is one developer plus the assistant). A step starts only when the previous gate is closed.
 
 ### 7.1 Steps and gates
 
@@ -199,7 +216,7 @@ gitGraph
   merge dev id: "PR7 release, owner merges" tag: "v1.0"
 ```
 
-Rules for every PR: author `3am.mouha`, no AI attribution, Conventional Commits, `npm run lint`, `typecheck`, `test` and `build` green, never merged by the assistant. The local `minDonation: 100` TEMP value is never committed.
+Rules for every PR: author `3am.mouha`, no AI attribution, Conventional Commits, `npm run lint`, `typecheck`, `test` and `build` green. The assistant may merge into `dev`, and only into `dev`, once CI is green and the review agent has no open findings; the release into `main` is merged by the repository owner only.
 
 ### 7.3 Timeline
 
