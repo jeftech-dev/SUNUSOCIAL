@@ -15,6 +15,7 @@ export function MfaStep({ onDone }: { onDone?: () => void }) {
   const send = useAction(api.otp.send);
   const verify = useMutation(api.otp.verifyLogin);
   const [to, setTo] = useState<string | null>(null);
+  const [asked, setAsked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sent = useRef(false);
 
@@ -25,8 +26,8 @@ export function MfaStep({ onDone }: { onDone?: () => void }) {
       .then((r) => setTo(r.to))
       .catch((e: unknown) => {
         setError(toUiError(e).message);
-        setTo("•••");
-      });
+      })
+      .finally(() => setAsked(true));
   }, [send]);
 
   return (
@@ -36,7 +37,7 @@ export function MfaStep({ onDone }: { onDone?: () => void }) {
         <p className="text-sm text-muted-foreground">{fr.auth.otp.mfaIntro}</p>
       </div>
       <FormError message={error} />
-      {to === null ? (
+      {!asked ? (
         <p className="text-sm text-muted-foreground">{fr.common.loading}</p>
       ) : (
         <OtpStep
@@ -49,9 +50,9 @@ export function MfaStep({ onDone }: { onDone?: () => void }) {
             return null;
           }}
           onResend={async () => {
+            setError(null);
             const r = await send({ purpose: "login_2fa" });
             setTo(r.to);
-            setError(null);
           }}
         />
       )}

@@ -31,6 +31,7 @@ export function PayoutAccountForm() {
   const [holder, setHolder] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -41,7 +42,9 @@ export function PayoutAccountForm() {
     try {
       const res = await sendCode({ purpose: "payout_number", phone: number.trim() });
       setSent(res.to);
+      setRefused(false);
     } catch (e) {
+      setRefused(true);
       setError(toUiError(e).message);
     } finally {
       setBusy(false);
@@ -141,8 +144,12 @@ export function PayoutAccountForm() {
               {fr.payoutChange.sendCode}
             </Button>
           </div>
-          {sent && (
-            <p className="text-xs text-brand-green-strong">{fr.payoutChange.codeSent(sent)}</p>
+          {refused ? (
+            <p className="text-xs text-muted-foreground">{fr.auth.otp.notResent}</p>
+          ) : (
+            sent && (
+              <p className="text-xs text-brand-green-strong">{fr.payoutChange.codeSent(sent)}</p>
+            )
           )}
 
           <label className="text-sm font-semibold" htmlFor="payout-holder">

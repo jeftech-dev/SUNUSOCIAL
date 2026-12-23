@@ -6,6 +6,7 @@ import { Field, FormError } from "@/components/forms/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCountdown } from "@/hooks/useCountdown";
+import { codeNotice } from "@/lib/codeNotice";
 import { toUiError } from "@/lib/errors";
 import { fr } from "@/lib/strings.fr";
 import { isOtpFormat } from "@/lib/validation";
@@ -22,7 +23,8 @@ export interface SecondCode {
 /**
  * "Code reçu par SMS" step. `onSubmit` returns an error message to show, or null on success.
  * With `second`, two codes are asked for, one per number. Resend is available after 60 s (the
- * server enforces it too).
+ * server enforces it too). `to` is null when the first code was refused: a code received earlier
+ * can still be typed, and a new one asked for at once.
  */
 export function OtpStep({
   to,
@@ -32,7 +34,7 @@ export function OtpStep({
   onResend,
   children,
 }: {
-  to: string;
+  to: string | null;
   second?: SecondCode;
   submitLabel: string;
   onSubmit: (code: string, secondCode?: string) => Promise<string | null>;
@@ -43,7 +45,8 @@ export function OtpStep({
   const [secondCode, setSecondCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [resendAt, setResendAt] = useState(() => Date.now() + RESEND_DELAY_MS);
+  const [refused, setRefused] = useState(false);
+  const [resendAt, setResendAt] = useState(() => (to === null ? 0 : Date.now() + RESEND_DELAY_MS));
   const wait = useCountdown(resendAt);
 
   async function submit(event: FormEvent) {
@@ -65,10 +68,12 @@ export function OtpStep({
     setError(null);
     try {
       await onResend();
+      setRefused(false);
       setCode("");
       setSecondCode("");
       setResendAt(Date.now() + RESEND_DELAY_MS);
     } catch (e) {
+      setRefused(true);
       setError(toUiError(e).message);
     }
   }
@@ -76,7 +81,7 @@ export function OtpStep({
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        {second ? fr.auth.otp.sentToBoth(to, second.to) : fr.auth.otp.sentTo(to)}
+        {codeNotice({ to, second: second?.to, refused })}
       </p>
       {second && <FormError message={error} />}
       <Field label={second ? second.firstLabel : fr.auth.fields.code} error={second ? null : error}>

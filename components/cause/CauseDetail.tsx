@@ -122,9 +122,7 @@ function Detail({ cause }: { cause: CauseDetailView }) {
           ) : (
             <DonateAction causeId={cause.id} onDonate={() => setDonating(true)} />
           )}
-          <p className="text-sm text-muted-foreground">
-            {fr.causeDetail.estimatedNet(formatFCFA(cause.estimatedNet))}
-          </p>
+          <p className="text-sm text-muted-foreground">{fr.causeDetail.netAmounts}</p>
           <div className="flex flex-col gap-1 rounded-lg bg-primary-soft p-3 text-sm text-brand-blue">
             <span className="font-heading text-xs font-bold tracking-wide">
               {fr.causeDetail.fundsRule}

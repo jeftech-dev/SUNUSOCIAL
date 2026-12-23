@@ -409,7 +409,10 @@ export interface CauseDetailView {
   percent: number;
   donorCount: number;
   endCondition: EndCondition;
-  /** The goal minus the estimated fees: what the structure would receive. */
+  /**
+   * Same as `goal`, which already counts what the structure receives (DT-6).
+   * @deprecated Not shown any more. Kept for pages opened before this version.
+   */
   estimatedNet: number;
   featured: boolean;
   status: CauseStatus;

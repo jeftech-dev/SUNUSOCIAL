@@ -171,6 +171,7 @@ function RefundRequest({ donation }: { donation: DonationHistoryView }) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -193,7 +194,9 @@ function RefundRequest({ donation }: { donation: DonationHistoryView }) {
     try {
       const res = await sendCode({ purpose: "payout_number", phone: phone.trim() });
       setSent(res.to);
+      setRefused(false);
     } catch (e) {
+      setRefused(true);
       setError(toUiError(e).message);
     } finally {
       setBusy(false);
@@ -254,8 +257,12 @@ function RefundRequest({ donation }: { donation: DonationHistoryView }) {
       </div>
       {phone.trim() && (
         <>
-          {sent && (
-            <p className="text-xs text-brand-green-strong">{fr.profile.refundCodeSent(sent)}</p>
+          {refused ? (
+            <p className="text-xs text-muted-foreground">{fr.auth.otp.notResent}</p>
+          ) : (
+            sent && (
+              <p className="text-xs text-brand-green-strong">{fr.profile.refundCodeSent(sent)}</p>
+            )
           )}
           <label className="text-xs font-semibold" htmlFor={`refund-code-${donation.id}`}>
             {fr.profile.refundCodeLabel}

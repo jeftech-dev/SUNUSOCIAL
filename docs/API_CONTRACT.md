@@ -205,7 +205,7 @@ A page can hold fewer items than asked when a structure stopped being verified; 
   "percent": 45,
   "donorCount": 23,
   "endCondition": { "type": "goal", "deadline": 1765756800000 },
-  "estimatedNet": 9700,        // goal minus the estimated fees — shown on the page
+  "estimatedNet": 10000,       // deprecated, equals `goal` (already net, DT-6); no longer shown
   "featured": false,
   "status": "active",          // active | closed
   "similar": [ { "id": "…", "title": "…", "raised": 55000, "goal": 55000, "percent": 100, "bannerUrl": "…" } ]  // ≤ 3, same category, listed
