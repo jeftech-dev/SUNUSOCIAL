@@ -34,7 +34,8 @@ function mockPayoutEnv(env: Record<string, string | undefined> = process.env) {
      * created, then reported failed)
      */
     mode: env.MOCK_PAYOUT_MODE ?? "ok",
-    balance: Number(env.MOCK_PAYOUT_BALANCE ?? MOCK_DEFAULT_BALANCE),
+    /** The balance, or `error` for a key that may not read it (403). */
+    balance: env.MOCK_PAYOUT_BALANCE ?? String(MOCK_DEFAULT_BALANCE),
     /**
      * What getPayout reports for given orders, before MOCK_PAYOUT_GET_STATUS: "id1=completed,id2=missing".
      * An amount and a number can follow the status: "id1=completed:5000:+221770000001".
@@ -167,7 +168,9 @@ export function createMockProvider(options: {
     },
 
     async getBalance(): Promise<number> {
-      return Math.trunc(mockPayoutEnv().balance);
+      const { balance } = mockPayoutEnv();
+      if (balance === "error") throw new PaymentProviderError("mock: balance refused", 403);
+      return Math.trunc(Number(balance));
     },
   };
 }

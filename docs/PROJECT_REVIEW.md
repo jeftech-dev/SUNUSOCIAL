@@ -82,7 +82,7 @@ Source: `github.com/waynesutton/builder-skills` (commit `82d1ce2`, 27/09/2026). 
 | **One payout at a time** (409), **no idempotency key**, > 2M XOF goes to manual review | A single-flight payout worker that never resends after a timeout, plus reconciliation | DT-4 |
 | Webhooks are sent **only on success**, with 3 retries 5 minutes apart, signed with `X-Signature` HMAC | Success page + cron re-check pending payments; raw-body verification | DT-3 |
 | The actual `fees` come back in the webhook | Store the real fee, not the 3% estimate | DT-6 |
-| Separate API key scopes | Separate `checkout` and `payout` keys | DT-4, `.env.example` |
+| Separate API key scopes | Separate `checkout` and `payout` (+ `read`) keys | DT-4, `.env.example` |
 
 ---
 

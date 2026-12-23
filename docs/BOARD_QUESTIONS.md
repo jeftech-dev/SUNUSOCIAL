@@ -185,7 +185,7 @@ Le compte doit être **au nom de SUNUSOCIAL** : JËFTECH ne peut pas le créer �
 4. **Demander à NabooPay s'il existe un mode test** (sandbox). Sinon, nous ferons les essais avec de petits montants réels (quelques centaines de FCFA), remboursés ensuite.
 5. **Créer deux clés d'API** (en test si NabooPay le propose, puis en production) et nous les transmettre **de façon sécurisée** (jamais par WhatsApp ni par e-mail en clair ; nous proposerons un outil de partage) :
    - une clé avec la permission **« checkout »**, pour encaisser les dons ;
-   - une clé avec la permission **« payout »**, pour verser l'argent aux structures et rembourser les donateurs.
+   - une clé avec les **deux** permissions **« payout »** et **« read »**, pour verser l'argent aux structures et rembourser les donateurs. « read » sert à lire le solde avant chaque versement : sans elle, aucun versement ne part.
 6. **Enregistrer l'adresse de notification (webhook)** que nous vous fournirons, et nous transmettre la **clé secrète** associée.
 7. **Cagnottes de plus de 2 000 000 FCFA :** chez NabooPay, tout versement au-delà de ce montant est **vérifié manuellement** avant d'être envoyé, ce qui peut retarder le paiement de la structure de quelques jours. Lors de la vérification KYB, **demandez à NabooPay** si ce plafond peut être relevé pour un compte vérifié, et quel est leur délai de vérification. De notre côté, la plateforme préviendra la structure quand un versement est en cours de vérification.
 

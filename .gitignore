@@ -50,3 +50,7 @@ Thumbs.db
 # Playwright
 /test-results/
 /playwright-report/
+
+# Vercel project links (one per project: main site and moderation)
+.vercel
+.vercel-moderation

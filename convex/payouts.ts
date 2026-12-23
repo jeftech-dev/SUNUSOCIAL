@@ -81,6 +81,8 @@ const FOLLOW_EVERY_MS = 60 * 60 * 1000;
 const RETRY_BACKOFF_MS = 5 * 60 * 1000;
 /** A payout nobody can conclude about after this long is reported to the moderators, once. */
 const UNRESOLVED_ALERT_AFTER_MS = 10 * 60 * 1000;
+/** The moderators are told, once, when the balance has been unreadable for this long: nothing is sent. */
+const BALANCE_UNREADABLE_ALERT_MS = 10 * 60 * 1000;
 /** Longer than the 10 minutes an action can live: the worker that claimed the row is dead. */
 const STALE_CLAIM_MS = 15 * 60 * 1000;
 /** The moderators' payout screen (moderation host). */
@@ -590,6 +592,7 @@ async function reportDuplicate(
   orderId: string,
   settledOrderId: string | undefined,
 ): Promise<void> {
+  await ctx.db.patch(payoutId, { duplicateAt: Date.now() });
   await logAudit(ctx, {
     action: "payout.duplicate",
     targetTable: "payouts",
@@ -609,6 +612,7 @@ async function reportSecondOpen(
   payoutId: Id<"payouts">,
   openOrderId: string | undefined,
 ): Promise<void> {
+  await ctx.db.patch(payoutId, { duplicateAt: Date.now() });
   await logAudit(ctx, {
     action: "payout.second_attempt_open",
     targetTable: "payouts",
@@ -620,6 +624,27 @@ async function reportSecondOpen(
     fr.notifications.payoutSecondOpenDetail(payoutId, openOrderId),
     PAYOUTS_PAGE,
   );
+}
+
+/**
+ * Takes a settled payout off the possible double payments once nothing else can have paid it. Its other
+ * attempts are still followed, so it is reported again if one of them comes back to life.
+ */
+async function clearDuplicateIfPaidOnce(ctx: MutationCtx, payoutId: Id<"payouts">): Promise<void> {
+  const payout = await ctx.db.get(payoutId);
+  if (payout?.duplicateAt === undefined || payout.status !== "completed") return;
+  if (payout.strayOrderId !== undefined) return;
+  const doubtful = (await attemptsOf(ctx, payoutId)).some((a) =>
+    a.outcome === "completed" ? a.orderId !== payout.providerOrderId : !isProvenUnpaid(a),
+  );
+  if (doubtful) return;
+  await ctx.db.patch(payoutId, { duplicateAt: undefined });
+  await logAudit(ctx, {
+    action: "payout.duplicate_cleared",
+    targetTable: "payouts",
+    targetId: payoutId,
+    details: { orderId: payout.providerOrderId ?? null },
+  });
 }
 
 /** Marks a payout completed and settles the ledger. Called once per payout. */
@@ -711,6 +736,7 @@ async function syncPayout(
       for (const order of paidOrders) {
         if (order !== settled) await reportDuplicate(ctx, payoutId, order, settled);
       }
+      await clearDuplicateIfPaidOnce(ctx, payoutId);
       break;
     }
     case "pending":
@@ -748,6 +774,7 @@ async function markPendingReview(
     providerOrderId: orderId,
     unresolvedAlertAt: undefined,
     unreadableSince: undefined,
+    reviewAlertAt: undefined,
   });
   await logAudit(ctx, {
     action: "payout.pending_review",
@@ -806,6 +833,8 @@ export const payoutCompleted = internalMutation({
     // No attempt was waiting for this answer: never lose an order that exists.
     console.error(`payout ${payoutId}: answer for ${providerOrderId} without an open attempt`);
     if (payout.providerOrderId !== providerOrderId) {
+      // On no attempt: kept on the row, or nothing would say that this order exists.
+      await ctx.db.patch(payoutId, { strayOrderId: providerOrderId });
       await reportDuplicate(ctx, payoutId, providerOrderId, payout.providerOrderId);
     }
   },
@@ -876,6 +905,40 @@ export const alertShortBalance = internalMutation({
       details: { count, balance },
     });
     await alertModerators(ctx, fr.notifications.payoutBalanceLowDetail(formatFCFA(balance), count));
+  },
+});
+
+/**
+ * Follows whether the balance can be read, in the audit log. While it cannot (NabooPay down, or a
+ * payout key without the `read` scope) no payout leaves, so the moderators are told once per outage.
+ */
+export const noteBalanceRead = internalMutation({
+  args: { readable: v.boolean() },
+  handler: async (ctx, { readable }): Promise<void> => {
+    const latest = async (action: string) =>
+      (
+        await ctx.db
+          .query("auditLog")
+          .withIndex("by_action_created", (q) => q.eq("action", action))
+          .order("desc")
+          .first()
+      )?._creationTime ?? 0;
+    const log = (action: string) =>
+      logAudit(ctx, { action, targetTable: "payouts", targetId: "worker" });
+    const since = await latest("payout.balance_unreadable");
+    const ongoing = since > (await latest("payout.balance_readable"));
+    if (readable) {
+      if (ongoing) await log("payout.balance_readable");
+      return;
+    }
+    if (!ongoing) {
+      await log("payout.balance_unreadable");
+      return;
+    }
+    if (Date.now() - since < BALANCE_UNREADABLE_ALERT_MS) return;
+    if ((await latest("payout.balance_unreadable_alert")) > since) return;
+    await log("payout.balance_unreadable_alert");
+    await alertModerators(ctx, fr.notifications.payoutBalanceUnreadableDetail, PAYOUTS_PAGE);
   },
 });
 
@@ -1185,6 +1248,17 @@ async function alertIfStuck(
   );
 }
 
+/** Reminds the moderators, once, of a payout NabooPay has kept in review for too long. */
+async function alertIfReviewDrags(ctx: MutationCtx, payoutId: Id<"payouts">): Promise<void> {
+  const payout = await ctx.db.get(payoutId);
+  if (payout?.status !== "pending_review" || payout.reviewAlertAt !== undefined) return;
+  const pending = (await attemptsOf(ctx, payoutId)).find((a) => a.outcome === "pending");
+  const days = loadConfig(process.env).payoutReviewAlertDays;
+  if (!pending || Date.now() - pending.startedAt < days * DAY_MS) return;
+  await ctx.db.patch(payoutId, { reviewAlertAt: Date.now() });
+  await alertModerators(ctx, fr.notifications.payoutReviewLongDetail(payoutId, days), PAYOUTS_PAGE);
+}
+
 /** Writes what a check read on the attempts, then lets `syncPayout` conclude from all of them. */
 export const applyCheck = internalMutation({
   args: {
@@ -1264,6 +1338,7 @@ export const applyCheck = internalMutation({
       }
     }
     await alertIfStuck(ctx, payoutId, verdict);
+    if (verdict === "pending") await alertIfReviewDrags(ctx, payoutId);
     after = (await ctx.db.get(payoutId))!;
     return { status: after.status };
   },
@@ -1366,8 +1441,10 @@ export const drainNext = internalAction({
       } catch (error) {
         await ctx.runMutation(internal.payouts.requeuePayout, { payoutId });
         console.error(`payout balance check failed: ${String(error)}`);
+        await ctx.runMutation(internal.payouts.noteBalanceRead, { readable: false });
         break;
       }
+      await ctx.runMutation(internal.payouts.noteBalanceRead, { readable: true });
       if (balance < claimed.amount) {
         await ctx.runMutation(internal.payouts.payoutInsufficientBalance, { payoutId, balance });
         skipped.push(payoutId);
@@ -1460,32 +1537,92 @@ export const openPayouts = internalQuery({
   },
 });
 
-/**
- * A row left `sending` by a worker that died (an action lives 10 minutes at most) would block every
- * payout. Its request may have gone out, so it becomes `unknown`; it is requeued only when no
- * attempt was started.
- */
-export const releaseStaleClaims = internalMutation({
+function isStaleClaim(payout: Doc<"payouts">): boolean {
+  return (
+    payout.status === "sending" &&
+    Date.now() - (payout.claimedAt ?? payout.createdAt) >= STALE_CLAIM_MS
+  );
+}
+
+const DEAD_WORKER = "the worker stopped before recording the outcome";
+
+/** Rows left `sending` by a worker that died (an action lives 10 minutes at most). */
+export const staleClaims = internalQuery({
   args: {},
-  handler: async (ctx): Promise<void> => {
+  handler: async (ctx): Promise<Id<"payouts">[]> => {
     const rows = await ctx.db
       .query("payouts")
       .withIndex("by_status_created", (q) => q.eq("status", "sending"))
       .collect();
-    for (const payout of rows) {
-      if (Date.now() - (payout.claimedAt ?? payout.createdAt) < STALE_CLAIM_MS) continue;
-      const last = (await attemptsOf(ctx, payout._id)).at(-1);
-      if (payout.claimedAt !== undefined && last?.outcome !== "sending") {
-        await ctx.db.patch(payout._id, { status: "queued" });
-        continue;
-      }
-      const error = "the worker stopped before recording the outcome";
-      await ensureAttempts(ctx, payout);
-      await recordOutcome(ctx, payout._id, { outcome: "unknown", error });
-      await syncPayout(ctx, payout._id);
-    }
+    return rows.filter(isStaleClaim).map((p) => p._id);
   },
 });
+
+/**
+ * Frees a stale row, which would block every payout. Its request may have gone out, so it becomes
+ * `unknown`; it is requeued only when no attempt was started.
+ */
+export const releaseStaleClaim = internalMutation({
+  args: { payoutId: v.id("payouts") },
+  handler: async (ctx, { payoutId }): Promise<void> => {
+    const payout = await ctx.db.get(payoutId);
+    if (!payout || !isStaleClaim(payout)) return;
+    const last = (await attemptsOf(ctx, payoutId)).at(-1);
+    if (payout.claimedAt !== undefined && last?.outcome !== "sending") {
+      await ctx.db.patch(payoutId, { status: "queued" });
+      return;
+    }
+    await ensureAttempts(ctx, payout);
+    await recordOutcome(ctx, payoutId, { outcome: "unknown", error: DEAD_WORKER });
+    await syncPayout(ctx, payoutId);
+  },
+});
+
+/**
+ * When `releaseStaleClaim` throws: the row leaves `sending` without touching the ledger, so that the
+ * other payouts go on. If this claim sent nothing and no attempt ever paid, there is nothing to park:
+ * it returns to the queue, where every check applies again. Otherwise (an attempt paid but the ledger
+ * cannot be settled, or a request may have gone out) it becomes `unknown`, which is never sent, the
+ * moderators are told, and each later check tries to conclude again.
+ */
+export const parkStaleClaim = internalMutation({
+  args: { payoutId: v.id("payouts") },
+  handler: async (ctx, { payoutId }): Promise<void> => {
+    const payout = await ctx.db.get(payoutId);
+    if (!payout || !isStaleClaim(payout)) return;
+    const attempts = await ensureAttempts(ctx, payout);
+    const paid = attempts.find((a) => a.outcome === "completed");
+    if (!paid && payout.claimedAt !== undefined && attempts.at(-1)?.outcome !== "sending") {
+      await ctx.db.patch(payoutId, { status: "queued" });
+      return;
+    }
+    await recordOutcome(ctx, payoutId, { outcome: "unknown", error: DEAD_WORKER });
+    await markUnknown(
+      ctx,
+      payout,
+      "the outcome could not be recorded",
+      paid?.orderId ?? payout.providerOrderId,
+    );
+    await ctx.db.patch(payoutId, { unresolvedAlertAt: Date.now() }); // this alert is the only one
+    await alertModerators(ctx, fr.notifications.payoutNotRecordedDetail(payoutId), PAYOUTS_PAGE);
+  },
+});
+
+/** One transaction per row, so that a row that cannot be settled never blocks the others. */
+async function releaseStaleClaims(ctx: ActionCtx): Promise<void> {
+  for (const payoutId of await ctx.runQuery(internal.payouts.staleClaims, {})) {
+    try {
+      await ctx.runMutation(internal.payouts.releaseStaleClaim, { payoutId });
+    } catch (error) {
+      console.error(`stale payout ${payoutId} could not be released: ${String(error)}`);
+      try {
+        await ctx.runMutation(internal.payouts.parkStaleClaim, { payoutId });
+      } catch (parkError) {
+        console.error(`stale payout ${payoutId} could not be parked: ${String(parkError)}`);
+      }
+    }
+  }
+}
 
 /**
  * Every 10 minutes: checks unknown payouts, those under NabooPay review (> 2,000,000 XOF) and settled
@@ -1494,7 +1631,7 @@ export const releaseStaleClaims = internalMutation({
 export const checkOpenPayouts = internalAction({
   args: {},
   handler: async (ctx): Promise<{ scheduled: number }> => {
-    await ctx.runMutation(internal.payouts.releaseStaleClaims, {});
+    await releaseStaleClaims(ctx);
     const ids = await ctx.runQuery(internal.payouts.openPayouts, {});
     for (const [i, payoutId] of ids.entries()) {
       await ctx.scheduler.runAfter(i * CHECK_SPACING_MS, internal.payouts.reconcile, { payoutId });
@@ -1747,9 +1884,10 @@ export const heldNetTotal = internalQuery({
   },
 });
 
+/** Also run by hand to prove that the payout key can read the balance (docs/DEPLOYMENT.md 4.6). */
 export const dailyLedgerCheck = internalAction({
   args: {},
-  handler: async (ctx): Promise<{ drift: number }> => {
+  handler: async (ctx): Promise<{ balance: number | null; drift: number }> => {
     const provider = getPaymentProvider();
     const owed = await ctx.runQuery(internal.payouts.heldNetTotal, {});
     let balance: number;
@@ -1757,12 +1895,14 @@ export const dailyLedgerCheck = internalAction({
       balance = await provider.getBalance();
     } catch (error) {
       console.error(`ledger check could not read balance: ${String(error)}`);
-      return { drift: 0 };
+      await ctx.runMutation(internal.payouts.noteBalanceRead, { readable: false });
+      return { balance: null, drift: 0 };
     }
+    await ctx.runMutation(internal.payouts.noteBalanceRead, { readable: true });
     // The main balance should cover at least what we still owe as net to structures/donors.
     const drift = balance - owed;
     await ctx.runMutation(internal.payouts.recordLedgerCheck, { owed, balance, drift });
-    return { drift };
+    return { balance, drift };
   },
 });
 

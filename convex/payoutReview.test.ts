@@ -606,17 +606,17 @@ describe("safety nets", () => {
     const { payoutId } = await queuedRelease(t);
     const stale = Date.now() - 20 * 60_000;
     await t.run((ctx) => ctx.db.patch(payoutId, { status: "sending", claimedAt: stale }));
-    await t.mutation(internal.payouts.releaseStaleClaims, {});
+    await t.mutation(internal.payouts.releaseStaleClaim, { payoutId });
     expect((await payoutOf(t, payoutId)).status).toBe("queued");
 
     await t.mutation(internal.payouts.claimNext, {});
     await t.mutation(internal.payouts.startAttempt, { payoutId });
     // A second start for the same request in flight is refused.
     expect(await t.mutation(internal.payouts.startAttempt, { payoutId })).toBeNull();
-    await t.mutation(internal.payouts.releaseStaleClaims, {});
+    await t.mutation(internal.payouts.releaseStaleClaim, { payoutId });
     expect((await payoutOf(t, payoutId)).status).toBe("sending"); // still fresh
     await t.run((ctx) => ctx.db.patch(payoutId, { claimedAt: stale }));
-    await t.mutation(internal.payouts.releaseStaleClaims, {});
+    await t.mutation(internal.payouts.releaseStaleClaim, { payoutId });
     expect((await payoutOf(t, payoutId)).status).toBe("unknown");
     expect((await attemptsOf(t, payoutId))[0].outcome).toBe("unknown");
   });
@@ -842,6 +842,66 @@ describe("all attempts are judged together", () => {
     expect((await actions(t)).filter((a) => a === "payout.duplicate")).toHaveLength(1);
   });
 
+  it("alerts a last time when a second order is still open after 30 days", async () => {
+    const t = setup();
+    const { payoutId, one, two } = await retriedRelease(t, "pending");
+    orders([one.orderId, "completed"], [two.orderId, "pending"]);
+    const check = () => t.action(internal.payouts.reconcile, { payoutId });
+    const reports = async () =>
+      (await actions(t)).filter((a) => a === "payout.second_attempt_open").length;
+    await check();
+    await check();
+    expect(await reports()).toBe(1);
+    await t.run((ctx) => ctx.db.patch(payoutId, { followUntil: Date.now() - 1 }));
+    await check();
+    expect(await reports()).toBe(2);
+    expect((await alerts(t)).at(-1)?.body).toContain("n'est pas terminé");
+    expect((await payoutOf(t, payoutId)).following).toBeUndefined();
+    await check(); // no longer followed
+    expect(await reports()).toBe(2);
+  });
+
+  it("leaves a request in flight to the worker that sent it", async () => {
+    const t = setup();
+    const { payoutId } = await queuedRelease(t);
+    await t.mutation(internal.payouts.claimNext, {});
+    await t.mutation(internal.payouts.startAttempt, { payoutId });
+    for (const outcome of ["failed", "completed"] as const) {
+      await t.mutation(internal.payouts.applyCheck, {
+        payoutId,
+        verdict: outcome === "failed" ? "not_paid" : "paid",
+        readings: [{ number: 1, outcome, orderId: "guess" }],
+        readAt: Date.now(),
+        source: "cron",
+      });
+    }
+    const [attempt] = await attemptsOf(t, payoutId);
+    expect(attempt.outcome).toBe("sending");
+    expect(attempt.orderId).toBeUndefined();
+    expect((await payoutOf(t, payoutId)).status).toBe("sending");
+  });
+
+  it("never gives an attempt an order that another payout owns", async () => {
+    const t = setup();
+    const other = await queuedRelease(t);
+    await drain(t);
+    const { providerOrderId } = await payoutOf(t, other.payoutId);
+    const { payoutId, donationId } = await queuedRelease(t);
+    mock("MODE", "timeout");
+    await drain(t);
+    // As if the other payout had recorded the order between this check's reading and its writing.
+    await t.mutation(internal.payouts.applyCheck, {
+      payoutId,
+      verdict: "paid",
+      readings: [{ number: 1, outcome: "completed", orderId: providerOrderId! }],
+      readAt: Date.now() + 1,
+      source: "cron",
+    });
+    expect((await attemptsOf(t, payoutId))[0]).toMatchObject({ outcome: "unknown" });
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    expect(await t.run(async (ctx) => (await ctx.db.get(donationId))?.status)).toBe("held");
+  });
+
   it("does not follow a payout paid at the first send", async () => {
     const t = setup();
     const { payoutId } = await queuedRelease(t);
@@ -976,6 +1036,219 @@ describe("all attempts are judged together", () => {
 });
 
 describe("the cron checks", () => {
+  it("frees the queue when a dead worker's payout cannot be settled, and says so once", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const { payoutId, causeId, structureId, donationId } = await failedRelease(t);
+      const { client } = await as(t, "moderator");
+      await retry(client, payoutId);
+      await t.mutation(internal.payouts.claimNext, {});
+      await t.run((ctx) =>
+        ctx.db.patch(payoutId, { lastCheckVerdict: "not_paid", lastCheckAt: Date.now() + 1 }),
+      );
+      expect(await t.mutation(internal.payouts.startAttempt, { payoutId })).not.toBeNull();
+      // The first order pays while the second request is on its way, then the worker dies...
+      const [one] = await attemptsOf(t, payoutId);
+      await t.mutation(internal.payouts.applyCheck, {
+        payoutId,
+        verdict: "paid",
+        readings: [{ number: 1, outcome: "completed", orderId: one.orderId! }],
+        readAt: Date.now(),
+        source: "moderator",
+      });
+      // ...and the ledger cannot be settled.
+      const extra = await t.run(async (ctx) => {
+        const row = { causeId, structureId, reason: "release" as const, dueAt: 1, enforced: true };
+        await ctx.db.insert("proofDeadlines", row);
+        await ctx.db.patch(payoutId, { claimedAt: Date.now() - 20 * 60_000 });
+        return await ctx.db.insert("proofDeadlines", row);
+      });
+      const behind = await queuedRelease(t);
+      const before = (await alerts(t)).length;
+      mock("ORDERS", `${one.orderId}=completed`);
+      const cron = async () => {
+        await t.action(internal.payouts.checkOpenPayouts, {});
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      };
+      await cron();
+      vi.setSystemTime(Date.now() + 11 * 60_000); // long enough for the "nobody can conclude" alert
+      await cron();
+      expect(await payoutOf(t, payoutId)).toMatchObject({
+        status: "unknown",
+        providerOrderId: one.orderId,
+      });
+      expect(await t.run(async (ctx) => (await ctx.db.get(donationId))?.status)).toBe("held");
+      const sent = (await alerts(t)).slice(before);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].body).toContain("n'a pas pu être enregistré");
+      // The payout behind it goes out, and this one is not sent again.
+      await drain(t);
+      expect((await payoutOf(t, behind.payoutId)).status).toBe("completed");
+      expect(await attemptsOf(t, payoutId)).toHaveLength(2);
+      // Once the ledger is repaired, the next check settles it, once.
+      await t.run((ctx) => ctx.db.delete(extra));
+      await cron();
+      expect((await payoutOf(t, payoutId)).status).toBe("completed");
+      expect(await t.run(async (ctx) => (await ctx.db.get(donationId))?.status)).toBe("released");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A row whose worker died 20 minutes ago. */
+  const claimLongAgo = (t: T, id: Id<"payouts">) =>
+    t.run((ctx) => ctx.db.patch(id, { status: "sending", claimedAt: Date.now() - 20 * 60_000 }));
+
+  it("returns to the queue a claim that sent nothing, even when releasing it failed", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    await claimLongAgo(t, payoutId);
+    await t.mutation(internal.payouts.parkStaleClaim, { payoutId });
+    expect((await payoutOf(t, payoutId)).status).toBe("queued");
+    expect(await attemptsOf(t, payoutId)).toEqual([]);
+    expect(await alerts(t)).toEqual([]);
+    // It is then sent normally, once.
+    await drain(t);
+    expect((await payoutOf(t, payoutId)).status).toBe("completed");
+    expect(await attemptsOf(t, payoutId)).toHaveLength(1);
+  });
+
+  it("parks a claim whose request may have gone out, and never sends it again", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    await t.mutation(internal.payouts.claimNext, {});
+    await t.mutation(internal.payouts.startAttempt, { payoutId });
+    await claimLongAgo(t, payoutId);
+    await t.mutation(internal.payouts.parkStaleClaim, { payoutId });
+    await drain(t);
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    const attempts = await attemptsOf(t, payoutId);
+    expect(attempts.map((a) => a.outcome)).toEqual(["unknown"]);
+    expect(await alerts(t)).toHaveLength(1);
+  });
+
+  it("parks a paid payout whose ledger cannot be settled, even if this claim sent nothing", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId, causeId, structureId } = await failedRelease(t);
+    // The only order finally paid, but two proof deadlines for one release stop it from being settled.
+    await t.run(async (ctx) => {
+      const [one] = await ctx.db
+        .query("payoutAttempts")
+        .filter((q) => q.eq(q.field("payoutId"), payoutId))
+        .collect();
+      await ctx.db.patch(one._id, { outcome: "completed" });
+      const row = { causeId, structureId, reason: "release" as const, dueAt: 1, enforced: true };
+      await ctx.db.insert("proofDeadlines", row);
+      await ctx.db.insert("proofDeadlines", row);
+    });
+    await claimLongAgo(t, payoutId);
+    const before = (await alerts(t)).length;
+    await t.mutation(internal.payouts.parkStaleClaim, { payoutId });
+    const [one] = await attemptsOf(t, payoutId);
+    expect(await payoutOf(t, payoutId)).toMatchObject({
+      status: "unknown",
+      providerOrderId: one.orderId,
+    });
+    expect(await alerts(t)).toHaveLength(before + 1);
+    await drain(t);
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    expect(await attemptsOf(t, payoutId)).toHaveLength(1);
+  });
+
+  it("parks an old row without a claim date: nobody knows whether it was sent", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    await t.run((ctx) =>
+      ctx.db.patch(payoutId, {
+        status: "sending",
+        claimedAt: undefined,
+        createdAt: Date.now() - 20 * 60_000,
+      }),
+    );
+    await t.mutation(internal.payouts.parkStaleClaim, { payoutId });
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    expect(await alerts(t)).toHaveLength(1);
+    await drain(t);
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
+    expect((await attemptsOf(t, payoutId)).map((a) => a.outcome)).toEqual(["unknown"]);
+  });
+
+  it("does not park a claim that is still fresh", async () => {
+    const t = setup();
+    const { payoutId } = await queuedRelease(t);
+    await t.mutation(internal.payouts.claimNext, {});
+    await t.mutation(internal.payouts.startAttempt, { payoutId });
+    await t.mutation(internal.payouts.parkStaleClaim, { payoutId });
+    expect((await payoutOf(t, payoutId)).status).toBe("sending");
+    expect((await attemptsOf(t, payoutId))[0].outcome).toBe("sending");
+  });
+
+  it("alerts once per outage when the balance cannot be read, and sends nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      await as(t, "moderator");
+      const { payoutId } = await queuedRelease(t);
+      const later = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
+      const about = async () =>
+        (await alerts(t)).filter((n) => n.body.includes("est illisible")).length;
+      mock("BALANCE", "error");
+      await drain(t);
+      later(5);
+      await drain(t);
+      expect(await about()).toBe(0);
+      later(6);
+      await drain(t);
+      later(60);
+      await drain(t);
+      expect(await about()).toBe(1);
+      expect((await payoutOf(t, payoutId)).status).toBe("queued");
+      expect(await attemptsOf(t, payoutId)).toEqual([]);
+
+      mock("BALANCE", undefined);
+      await drain(t);
+      expect((await payoutOf(t, payoutId)).status).toBe("completed");
+
+      // Another outage is reported again, even when only the daily check sees it.
+      mock("BALANCE", "error");
+      later(60);
+      expect(await t.action(internal.payouts.dailyLedgerCheck, {})).toMatchObject({
+        balance: null,
+      });
+      expect(await about()).toBe(1);
+      later(24 * 60);
+      await t.action(internal.payouts.dailyLedgerCheck, {});
+      expect(await about()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reminds the moderators once of a review that drags on", async () => {
+    const t = setup();
+    await as(t, "moderator");
+    const { payoutId } = await queuedRelease(t);
+    mock("MODE", "pending");
+    await drain(t);
+    mock("GET_STATUS", "pending");
+    const check = () => t.action(internal.payouts.reconcile, { payoutId });
+    const before = (await alerts(t)).length;
+    await age(t, payoutId, 3 * DAY_MS - 60_000);
+    await check();
+    expect(await alerts(t)).toHaveLength(before);
+    await age(t, payoutId, 2 * 60_000);
+    await check();
+    await check();
+    const sent = (await alerts(t)).slice(before);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toContain("depuis plus de 3 jours");
+  });
+
   const unknownRow = (t: T, i: number, lastCheckAt?: number) =>
     t.run((ctx) =>
       ctx.db.insert("payouts", {
@@ -1089,6 +1362,59 @@ describe("the moderators' screen", () => {
     const [alert] = await alerts(t);
     expect(alert.body).toContain("demande refusée par NabooPay");
     expect(alert.body).not.toContain("invalid");
+  });
+
+  it("keeps a paid payout reported as a possible double payment findable", async () => {
+    const t = setup();
+    const { payoutId, client, one, two } = await retriedRelease(t, "ok");
+    expect((await client.query(api.payoutReview.list)).duplicates).toEqual([]);
+    orders([one.orderId, "completed"]);
+    await t.action(internal.payouts.reconcile, { payoutId });
+    const { toReview, duplicates } = await client.query(api.payoutReview.list);
+    expect(toReview).toEqual([]);
+    expect(duplicates).toHaveLength(1);
+    expect(duplicates[0]).toMatchObject({ id: payoutId, status: "completed", strayOrderId: null });
+    expect(duplicates[0].attempts.map((a) => a.orderId)).toEqual([one.orderId, two.orderId]);
+    expect(JSON.stringify(duplicates)).not.toContain("770000001");
+  });
+
+  it("lists a paid payout while its second order is open, and no longer once that one is dead", async () => {
+    const t = setup();
+    const { payoutId, structureId, client, one, two } = await retriedRelease(t, "pending");
+    orders([one.orderId, "completed"], [two.orderId, "pending"]);
+    await t.action(internal.payouts.reconcile, { payoutId });
+    // The account changes meanwhile: a settled payout must not announce another send.
+    await t.run((ctx) =>
+      ctx.db.patch(structureId, { payout: { ...newAccount, verifiedAt: Date.now() } }),
+    );
+    const listed = async () => (await client.query(api.payoutReview.list)).duplicates;
+    expect(await listed()).toHaveLength(1);
+    expect((await listed())[0]).toMatchObject({ status: "completed", target: { changed: false } });
+
+    orders([one.orderId, "completed"], [two.orderId, "failed"]);
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect(await listed()).toEqual([]);
+    expect(await actions(t)).toContain("payout.duplicate_cleared");
+
+    // The dead order comes back to life and pays: listed again.
+    orders([one.orderId, "completed"], [two.orderId, "completed"]);
+    await t.action(internal.payouts.reconcile, { payoutId });
+    await t.action(internal.payouts.reconcile, { payoutId });
+    expect(await listed()).toHaveLength(1);
+  });
+
+  it("keeps listing a payout whose second order is on none of its attempts", async () => {
+    const t = setup();
+    const { payoutId, client } = await retriedRelease(t, "ok");
+    await t.mutation(internal.payouts.payoutCompleted, {
+      payoutId,
+      providerOrderId: "late-order",
+      reviewPending: false,
+    });
+    await t.action(internal.payouts.reconcile, { payoutId });
+    const { duplicates } = await client.query(api.payoutReview.list);
+    expect(duplicates).toHaveLength(1);
+    expect(duplicates[0].strayOrderId).toBe("late-order");
   });
 
   it("says when more payouts exist than it shows", async () => {
@@ -1258,6 +1584,40 @@ describe("NabooPay support's answer", () => {
       settle(t, payoutId, { outcome: "paid", orderId: providerOrderId }),
     ).rejects.toThrow("already belongs to another payout");
     expect(await released(t, donationId)).toBe("held");
+  });
+
+  it("refuses an order this payout sent to another number", async () => {
+    const t = setup();
+    const { payoutId, structureId, donationId } = await failedRelease(t);
+    const [first] = await attemptsOf(t, payoutId);
+    await t.run((ctx) =>
+      ctx.db.patch(structureId, {
+        payout: {
+          method: "orange_money",
+          accountNumber: "+221780000099",
+          holderName: "Fatou Fall",
+          phoneVerifiedAt: 1,
+          verifiedAt: Date.now(),
+        },
+      }),
+    );
+    const { client } = await as(t, "moderator");
+    await retry(client, payoutId);
+    mock("MODE", "timeout");
+    await drain(t);
+    mock("MODE", undefined);
+    await age(t, payoutId);
+    orders([first.orderId, "missing"]);
+    await expect(
+      settle(t, payoutId, {
+        outcome: "paid",
+        orderId: first.orderId,
+        phoneEnding: "0099",
+        unreadableOrder: true,
+      }),
+    ).rejects.toThrow("was sent to another number");
+    expect(await released(t, donationId)).toBe("held");
+    expect((await payoutOf(t, payoutId)).status).toBe("unknown");
   });
 
   it("paid: never replaces an attempt's own order; a payment made elsewhere is one more line", async () => {

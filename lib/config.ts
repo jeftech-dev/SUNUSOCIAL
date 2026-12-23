@@ -39,6 +39,8 @@ export interface Config {
   maxExtensionDays: number;
   /** Decided (DB-12). */
   proofDueDays: number;
+  /** Interim (DT-4): days in NabooPay review after which the moderators are reminded, once. */
+  payoutReviewAlertDays: number;
   /** Items a reception dossier must have at least (DB-12, "≥ 5 items"). */
   minProofItems: number;
   /** Decided (DB-8). */
@@ -57,6 +59,7 @@ export const DEFAULTS: Config = {
   maxCauseDurationDays: 30,
   maxExtensionDays: 30,
   proofDueDays: 7,
+  payoutReviewAlertDays: 3,
   minProofItems: 5,
   sessionTotalDays: 7,
   requirePhase2BeforePayout: false,
@@ -129,6 +132,11 @@ export function loadConfig(env: Env): Config {
     ),
     maxExtensionDays: positiveInt(env, "MAX_EXTENSION_DAYS", DEFAULTS.maxExtensionDays),
     proofDueDays: positiveInt(env, "PROOF_DUE_DAYS", DEFAULTS.proofDueDays),
+    payoutReviewAlertDays: positiveInt(
+      env,
+      "PAYOUT_REVIEW_ALERT_DAYS",
+      DEFAULTS.payoutReviewAlertDays,
+    ),
     minProofItems: positiveInt(env, "MIN_PROOF_ITEMS", DEFAULTS.minProofItems),
     sessionTotalDays: positiveInt(env, "SESSION_TOTAL_DAYS", DEFAULTS.sessionTotalDays),
     requirePhase2BeforePayout: bool(

@@ -229,6 +229,8 @@ export interface PayoutReviewItem {
   structureSuspended: boolean;
   createdAt: number;
   orderId: string | null;
+  /** Another paid NabooPay order of the same amount and number, which no attempt explains. */
+  strayOrderId: string | null;
   lastCheck: { at: number; verdict: PayoutVerdict } | null;
   attempts: {
     number: number;
@@ -248,6 +250,8 @@ export interface PayoutReviewItem {
 export interface PayoutReviewList {
   toReview: PayoutReviewItem[];
   inQueue: PayoutReviewItem[];
+  /** Completed payouts reported as possibly paid twice, latest report first. */
+  duplicates: PayoutReviewItem[];
   /** More payouts exist than the ones returned. */
   truncated: boolean;
 }

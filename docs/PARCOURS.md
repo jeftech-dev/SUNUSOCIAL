@@ -287,12 +287,13 @@ sequenceDiagram
   rect rgba(128, 128, 128, 0.08)
   Note over D,H: S22 · Versement à la structure
   Y->>Y: Ajoute un versement unique du montant net à la<br/>file (un seul versement à la fois chez<br/>NabooPay), après avoir vérifié le solde du<br/>compte NabooPay
+  Y->>M: Alerte, une seule fois, si ce solde reste<br/>illisible plus de 10 minutes : aucun versement<br/>ne part
   alt Système · Versement réussi
     Y->>S: « Fonds versés : X FCFA sur votre compte<br/>Orange Money ou Wave » (SMS) + preuve due sous<br/>7 jours
     Y->>D: Les donateurs voient « Fonds versés à la<br/>structure »
   else Système · Plus de 2 000 000 FCFA
     Y->>S: « Versement en vérification chez NabooPay »,<br/>le délai peut être de quelques jours
-    Y->>M: Le versement apparaît « En vérification » dans<br/>le suivi des versements
+    Y->>M: Le versement apparaît « En vérification » dans<br/>le suivi des versements, avec un seul rappel<br/>si la vérification dure plus de 3 jours
   else Système · Échec ou réponse inconnue
     Y->>Y: Ne renvoie jamais automatiquement, vérifie<br/>d'abord chez NabooPay si l'argent est parti
     Y->>M: Alerte dans le suivi des versements

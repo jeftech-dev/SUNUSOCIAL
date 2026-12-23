@@ -7,7 +7,7 @@ import { computeFee } from "../lib/money";
 import type { CauseCardView, Role } from "../lib/types";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { MAX_PAGE_SIZE, MAX_RANGE_SIZE } from "./causes";
+import { boundRange, MAX_PAGE_SIZE, MAX_RANGE_SIZE, MAX_ROWS_READ } from "./causes";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -298,6 +298,46 @@ describe("causes.list", () => {
       return [...(await range(from, middle)), ...(await range(middle, result.continueCursor))];
     };
     expect(await range(null, cursor!)).toEqual(paged);
+  });
+
+  /** `count` active causes at once, all with the same fields. */
+  const insertMany = (t: T, count: number, fields: Partial<Doc<"causes">>) =>
+    t.run(async (ctx) => {
+      const { _id, _creationTime, featuredAt, ...row } = (await ctx.db.query("causes").first())!;
+      void _id;
+      void _creationTime;
+      void featuredAt;
+      for (let i = 0; i < count; i++) {
+        await ctx.db.insert("causes", { ...row, title: `Moustiquaires ${i}`, ...fields });
+      }
+    });
+
+  it("stops scanning for a rare filter, then goes on from there", async () => {
+    const t = await seeded();
+    const far = Date.now() + 300 * DAY_MS;
+    await insertMany(t, MAX_ROWS_READ, { urgency: "normal", deadline: far });
+    const last = await insertCause(t, { title: "Rare", urgency: "urgent", deadline: far + 1 });
+    const page = (cursor: string | null) =>
+      t.query(api.causes.list, { filter: "urgent", paginationOpts: { numItems: 48, cursor } });
+    const first = await page(null);
+    expect(first.isDone).toBe(false);
+    expect(first.page.map((c) => c.id)).not.toContain(last);
+    const second = await page(first.continueCursor);
+    expect(second.page.map((c) => c.id)).toContain(last);
+  });
+
+  // convex-test gives searches a split cursor, which Convex does not: so the rule itself is tested.
+  it("cuts a range that cannot be split, as a search", () => {
+    const page = Array.from({ length: MAX_RANGE_SIZE + 1 }, (_, i) => i);
+    const search = { page, isDone: true, continueCursor: "end", splitCursor: null };
+    expect(boundRange(search).page).toEqual(page.slice(0, MAX_RANGE_SIZE));
+    expect(boundRange(search).pageStatus).toBeUndefined();
+    expect(boundRange({ ...search, splitCursor: "middle" })).toMatchObject({
+      page: [],
+      pageStatus: "SplitRequired",
+    });
+    const small = { ...search, page: page.slice(1) };
+    expect(boundRange(small)).toBe(small);
   });
 });
 

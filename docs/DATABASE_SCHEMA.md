@@ -225,6 +225,8 @@ Every outgoing transfer (structure releases and donor refunds), processed **one 
 | `notBefore` | number | optional | A queued retry waits until then |
 | `following` / `followUntil` | true / number | optional | Settled, but its other attempts are still checked (30 days) |
 | `strayOrderId` | string | optional | An unexplained paid order already reported |
+| `reviewAlertAt` | number | optional | The moderators were reminded that the NabooPay review drags on |
+| `duplicateAt` | number | optional | Last reported as a possible double payment. Cleared when every other attempt is proven unpaid |
 
 ### payoutAttempts
 One row per request sent to NabooPay, never deleted (DT-4). Payouts older than this table get a `legacy` row the first time they are checked or retried.
@@ -413,6 +415,7 @@ CREATE INDEX by_donation               ON refundRequests (donationId);
 CREATE INDEX by_status_created         ON payouts (status, createdAt);     -- worker + reconciliation
 CREATE INDEX by_status_checked         ON payouts (status, lastCheckAt);    -- cron: checked longest ago first
 CREATE INDEX by_following_checked      ON payouts (following, lastCheckAt);
+CREATE INDEX by_duplicate              ON payouts (duplicateAt);           -- possible double payments, latest first
 CREATE INDEX by_payout                 ON payoutAttempts (payoutId, number);
 CREATE INDEX by_order                  ON payoutAttempts (orderId);        -- which NabooPay orders are ours
 CREATE INDEX by_phone                  ON payoutAttempts (phone);          -- identical payouts to one number

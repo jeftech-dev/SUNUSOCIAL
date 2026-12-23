@@ -14,11 +14,15 @@ import { isModerationHost, isProtectedPath } from "./lib/authz";
 
 const SESSION_COOKIE_MAX_AGE_S = 7 * 24 * 60 * 60; // DB-8
 
+// A deployment that only serves the moderation app, for a host without the `moderation.` prefix
+// (docs/DEPLOYMENT.md). Every other page of the app is then "not found" there.
+const MODERATION_ONLY = process.env.MODERATION_ONLY === "1";
+
 export default convexAuthNextjsMiddleware(
   async (request, { convexAuth }) => {
     const { pathname, search } = request.nextUrl;
 
-    if (isModerationHost(request.headers.get("host"))) {
+    if (MODERATION_ONLY || isModerationHost(request.headers.get("host"))) {
       if (pathname.startsWith("/moderation")) {
         // Canonical moderation URLs have no /moderation prefix.
         const url = request.nextUrl.clone();

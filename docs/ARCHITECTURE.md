@@ -77,7 +77,7 @@ graph TD
 
 ### 3.4 Payment provider adapter
 - **Purpose:** isolate NabooPay API v2 behind one interface (`createCheckout`, `verifyWebhook`, `getTransaction`, `cancelTransaction`, `payout`, `getPayout`, `listPayouts`, `getBalance`).
-- **Framework:** Convex actions + a provider module selected by `PAYMENT_PROVIDER` (`naboopay` | `mock`; `mock` refused in production). Separate API keys: `checkout` scope for transactions, `payout` scope for payouts. The webhook is a Convex `httpAction` at `POST /payments/naboopay/webhook` (DT-3).
+- **Framework:** Convex actions + a provider module selected by `PAYMENT_PROVIDER` (`naboopay` | `mock`; `mock` refused in production). Separate API keys: `checkout` scope for transactions, `payout` and `read` scopes for payouts (`read` for the balance). The webhook is a Convex `httpAction` at `POST /payments/naboopay/webhook` (DT-3).
 - **Key responsibilities:** create checkouts (`fees_customer_side: false`); verify `X-Signature` HMAC on the raw body and record payments idempotently on `order_id`; re-check pending transactions (success page + cron) because webhooks are success-only and can be dropped; hold funds in the app ledger; run **all payouts through one single-flight worker** (NabooPay allows one payout at a time, has no idempotency key, and reviews > 2,000,000 XOF manually); reconcile the ledger with the NabooPay balance daily.
 
 #### Sprint 4 spike: NabooPay API v2 (checked 31/10/2026 against `.claude/skills/naboopay`)
@@ -97,7 +97,7 @@ No sandbox keys yet (SUNUSOCIAL's account is pending, `BOARD_QUESTIONS.md` E1), 
 
 **Still to ask NabooPay** (with SUNUSOCIAL, part E1): whether escrow has a release API (DT-3), whether payouts have fees, whether a payout reported `failed` or `cancelled` can still be paid and how soon a payout appears in `GET /payouts` (DT-4 retry), and whether the 2,000,000 XOF manual-review threshold can be raised for a verified account.
 
-**To set up once the account exists:** register `https://<deployment>.convex.site/payments/naboopay/webhook` (webhook **v2**) in the dashboard (Settings → Integration → Webhooks), then `npx convex env set` `NABOOPAY_CHECKOUT_KEY`, `NABOOPAY_WEBHOOK_SECRET` and `PAYMENT_PROVIDER=naboopay`.
+**To set up on a new deployment** (`DEPLOYMENT.md` 4.3): register `https://<deployment>.convex.site/payments/naboopay/webhook` (webhook **v2**) in the dashboard (Settings → Integration → Webhooks), then `npx convex env set` `NABOOPAY_CHECKOUT_KEY`, `NABOOPAY_WEBHOOK_SECRET` and `PAYMENT_PROVIDER=naboopay`.
 
 ### 3.6 SMS & notifications
 - **Purpose:** one `otp` module (donor signup verification, org/hospital/moderator 2FA, donor password reset) and `notify.send` (in-app + SMS + email).
