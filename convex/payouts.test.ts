@@ -385,7 +385,7 @@ describe("drainNext", () => {
 
     // The review resolves as completed on the next poll.
     process.env.MOCK_PAYOUT_GET_STATUS = "completed";
-    await t.action(internal.payouts.pollPendingReview, {});
+    await t.action(internal.payouts.reconcile, { payoutId: payout._id });
     expect((await onlyPayout(t)).status).toBe("completed");
   });
 });
@@ -409,7 +409,7 @@ describe("reconcile", () => {
     expect((await getDonation(t, donationIds[0]))?.status).toBe("released");
   });
 
-  it("requeues an unknown payout that NabooPay never created", async () => {
+  it("never requeues an unknown payout that NabooPay does not list", async () => {
     const t = setup();
     const { structureId } = await fundedStructure(t);
     const { causeId } = await causeWithDonations(t, structureId, [5000]);
@@ -418,8 +418,8 @@ describe("reconcile", () => {
     await t.run((ctx) => ctx.db.patch(payout._id, { status: "unknown", error: "timeout" }));
 
     const res = await t.action(internal.payouts.reconcile, { payoutId: payout._id });
-    expect(res.status).toBe("queued");
-    expect((await onlyPayout(t)).attempts).toBe(1);
+    expect(res.status).toBe("unknown"); // an empty list is not proof
+    expect((await onlyPayout(t)).status).toBe("unknown");
   });
 
   it("moves a still-processing unknown payout to pending_review instead of leaving it stuck", async () => {
@@ -435,7 +435,7 @@ describe("reconcile", () => {
     const res = await t.action(internal.payouts.reconcile, { payoutId: payout._id });
     expect(res.status).toBe("pending_review");
     const row = await onlyPayout(t);
-    expect(row.status).toBe("pending_review"); // pollPendingReview now owns it
+    expect(row.status).toBe("pending_review"); // the cron keeps checking it
     expect(row.providerOrderId).toBeDefined();
   });
 

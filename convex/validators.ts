@@ -16,8 +16,10 @@ import {
   METHODS,
   NOTIFICATION_KINDS,
   OTP_PURPOSES,
+  PAYOUT_ATTEMPT_OUTCOMES,
   PAYOUT_KINDS,
   PAYOUT_STATUSES,
+  PAYOUT_VERDICTS,
   PROOF_DEADLINE_REASONS,
   PROOF_ITEM_KINDS,
   PROOF_STATUSES,
@@ -60,6 +62,8 @@ export const deletionStatusV = literals(DELETION_STATUSES);
 export const fundOutcomeV = literals(FUND_OUTCOMES);
 export const payoutKindV = literals(PAYOUT_KINDS);
 export const payoutStatusV = literals(PAYOUT_STATUSES);
+export const payoutAttemptOutcomeV = literals(PAYOUT_ATTEMPT_OUTCOMES);
+export const payoutVerdictV = literals(PAYOUT_VERDICTS);
 export const extensionKindV = literals(EXTENSION_KINDS);
 export const extensionStatusV = literals(EXTENSION_STATUSES);
 export const notificationKindV = literals(NOTIFICATION_KINDS);

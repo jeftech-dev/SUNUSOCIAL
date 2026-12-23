@@ -5,6 +5,15 @@
 // The moderator gets an email link to choose a password (12+ characters); the SMS code to `phone`
 // is then required at every login. There is no public moderator signup.
 
+// After NabooPay support has answered about a payout the API cannot settle (DT-4). It sends nothing:
+// `paid` settles the ledger, `not_paid` lets a moderator retry it from /versements.
+//
+//   npx convex run payouts:settleFromSupport '{"payoutId": "…", "amount": 5000, "phoneEnding": "4567", "outcome": "not_paid", "reference": "ticket 123"}'
+//   npx convex run payouts:settleFromSupport '{"payoutId": "…", "amount": 5000, "phoneEnding": "4567", "outcome": "paid", "reference": "ticket 123", "orderId": "…"}'
+//
+// `amount` and `phoneEnding` (4 digits of the number support answered about) guard against a wrong
+// `payoutId`. If NabooPay cannot show the order, it refuses unless `"unreadableOrder": true` is added.
+
 import { v } from "convex/values";
 
 import { fr } from "../lib/strings.fr";

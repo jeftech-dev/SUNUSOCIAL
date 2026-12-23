@@ -121,7 +121,9 @@ Everything else requires a session. **Donors must be logged in to donate; viewin
 | query | `moderation.featuredCandidates` | Active causes of verified structures for the Coup de cœur picker | Moderator |
 | mutation | `moderation.liftSuspension` | Lift a structure's auto-suspension | Moderator |
 | mutation | `moderation.decideExtension` | Approve / refuse a cause-deadline extension or proof delay (reason) | Moderator |
-| query | `moderation.payouts` | Payout queue status, NabooPay balance, reconciliation alerts | Moderator |
+| query | `payoutReview.list` / `payoutReview.count` | Payouts that failed, are unknown or under review, and the worker's queue | Moderator |
+| action | `payoutReview.recheck` | Ask NabooPay for a payout's real state; never sends money | Moderator |
+| action | `payoutReview.retry` | Requeue a failed payout proven unpaid, with a reason (DT-4) | Moderator |
 
 ## Error Responses
 

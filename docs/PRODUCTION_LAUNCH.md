@@ -16,7 +16,7 @@ Status as of 2026-12-20. Written after the board answered the open questions (15
 | Domain | `sunusocial.sn` (free at the NIC Sénégal registry on 2026-12-19; `.com.sn` and `sunu-social.sn` also free). `.com` looked unregistered (no DNS) but was not confirmed with a registrar. Moderation host: `moderation.sunusocial.sn` |
 | Visitor access | Causes feed and cause pages open to visitors without login (read-only). Donating still needs a donor account. The blood module stays private; a public page explains the programme with a "Devenir donneur" button. Live alerts are never public |
 
-Not answered by the board: a moderator "retry" action for failed payouts (we recommend adding a minimal one, see section 4).
+Not answered by the board: a moderator "retry" action for failed payouts. A minimal one is built (section 4, DT-4); whether the structure is told about a failed payout stays open (PARCOURS G10).
 
 ## 1b. Test accounts versus the client's accounts (credentials handover)
 
@@ -66,7 +66,7 @@ Rules for the handover:
 ## 4. Risks to close before launch
 
 - **Orange Money payouts are unverified.** In the test deployment an Orange release payout stayed `pending_review` (the cause was never determined: Orange-side, or the same number as the donor). Wave payouts worked. Before launch, run an Orange Money payout to a number different from the donor's.
-- **No retry action for a failed payout.** Only NabooPay support can unstick one today. Recommended: a small moderator action to re-check or retry, respecting the rule that a payout is never resent after a timeout or a 5xx (reconcile first).
+- **Payouts with an unknown outcome need NabooPay support.** Moderators can re-check any stuck payout and retry a failed one from `/versements` (DT-4), but only when NabooPay proves that nothing was paid. After a timeout or a 5xx that NabooPay does not list, ask support in writing, then record the answer: `npx convex run payouts:settleFromSupport '{"payoutId": "…", "amount": 5000, "phoneEnding": "4567", "outcome": "not_paid", "reference": "…"}'` (with `"outcome": "paid"` and `"orderId"` if it was paid). To ask NabooPay before launch: are `failed` and `cancelled` final, and how soon is a payout listed?
 - Bundle exhaustion: blood-alert fan-out uses the most SMS. There is no automatic check: the balance API's answer format is not confirmed. Until it is, watch the balance in the Orange portal, and look for `Orange SMS send answered 403` in the Convex logs.
 - `/connexion` does not redirect signed-in users (minor).
 

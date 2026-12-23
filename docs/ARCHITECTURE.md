@@ -95,7 +95,7 @@ No sandbox keys yet (SUNUSOCIAL's account is pending, `BOARD_QUESTIONS.md` E1), 
 | Limits | 100 requests / 60 s per endpoint; unverified organisations capped at 200,000 XOF / month (`403`) | The cron checks at most 50 donations per run |
 | Errors | `400` invalid, `401` bad key, `403` scope / limit / feature off, `503` temporarily disabled: not retryable by us | Checkout failure → donation `failed`, donor sees "paiement indisponible", raw error in the logs |
 
-**Still to ask NabooPay** (with SUNUSOCIAL, part E1): whether escrow has a release API (DT-3), whether payouts have fees, and whether the 2,000,000 XOF manual-review threshold can be raised for a verified account.
+**Still to ask NabooPay** (with SUNUSOCIAL, part E1): whether escrow has a release API (DT-3), whether payouts have fees, whether a payout reported `failed` or `cancelled` can still be paid and how soon a payout appears in `GET /payouts` (DT-4 retry), and whether the 2,000,000 XOF manual-review threshold can be raised for a verified account.
 
 **To set up once the account exists:** register `https://<deployment>.convex.site/payments/naboopay/webhook` (webhook **v2**) in the dashboard (Settings → Integration → Webhooks), then `npx convex env set` `NABOOPAY_CHECKOUT_KEY`, `NABOOPAY_WEBHOOK_SECRET` and `PAYMENT_PROVIDER=naboopay`.
 

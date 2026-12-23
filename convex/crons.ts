@@ -36,11 +36,9 @@ crons.hourly(
   {},
 );
 
-// Poll payouts in NabooPay manual review (> 2M XOF) until they resolve (DT-4).
-crons.interval("poll payout reviews", { minutes: 10 }, internal.payouts.pollPendingReview, {});
-
-// Safety net: reconcile payouts left in an `unknown` state after a timeout/5xx (DT-4).
-crons.interval("reconcile unknown payouts", { minutes: 10 }, internal.payouts.reconcileUnknown, {});
+// Check the payouts still open at NabooPay: unknown outcome, manual review (> 2M XOF), or settled with
+// another attempt that could pay too (DT-4).
+crons.interval("check open payouts", { minutes: 10 }, internal.payouts.checkOpenPayouts, {});
 
 // Daily ledger drift check against the NabooPay balance (DT-4).
 crons.daily("ledger check", { hourUTC: 4, minuteUTC: 0 }, internal.payouts.dailyLedgerCheck, {});
