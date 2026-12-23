@@ -39,6 +39,8 @@ export const myPayout = query({
  * Requests a payout-account change (S10). The new number must already have passed a `payout_number`
  * SMS code (via `otp.send`); the change lands in `payoutPending` and blocks payouts until a moderator
  * approves it in `moderation.decidePayoutAccount` (DT-5).
+ *
+ * A wrong code is returned, not thrown: a throw would roll back the attempt just counted (DT-2).
  */
 export const requestPayoutChange = mutation({
   args: {
@@ -46,10 +48,13 @@ export const requestPayoutChange = mutation({
       method: methodV,
       accountNumber: v.string(),
       holderName: v.string(),
-      otpCode: v.string(),
     }),
+    otpCode: v.string(),
   },
-  handler: async (ctx, { payout }): Promise<{ ok: true }> => {
+  handler: async (
+    ctx,
+    { payout, otpCode },
+  ): Promise<{ ok: true } | { ok: false; error: { code: "OTP_INVALID"; message: string } }> => {
     const { user } = await requireRole(ctx, "structure");
     if (!user.structureId) throw appError("FORBIDDEN", fr.errors.forbidden);
     const structure = await ctx.db.get(user.structureId);
@@ -70,9 +75,11 @@ export const requestPayoutChange = mutation({
     const check = await checkOtp(ctx, {
       purpose: "payout_number",
       phone: accountNumber,
-      code: payout.otpCode.trim(),
+      code: otpCode.trim(),
     });
-    if (!check.ok) throw appError("OTP_INVALID", otpErrorMessage(check), "payout.otpCode");
+    if (!check.ok) {
+      return { ok: false, error: { code: "OTP_INVALID", message: otpErrorMessage(check) } };
+    }
 
     await ctx.db.patch(user.structureId, {
       payoutPending: {

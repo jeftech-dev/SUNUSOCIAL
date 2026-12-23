@@ -52,14 +52,14 @@ export function PayoutAccountForm() {
     setBusy(true);
     setError(null);
     try {
-      await requestChange({
-        payout: {
-          method,
-          accountNumber: number.trim(),
-          holderName: holder.trim(),
-          otpCode: code.trim(),
-        },
+      const res = await requestChange({
+        payout: { method, accountNumber: number.trim(), holderName: holder.trim() },
+        otpCode: code.trim(),
       });
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
       setDone(true);
     } catch (e) {
       setError(toUiError(e).message);
