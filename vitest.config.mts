@@ -23,6 +23,8 @@ export default defineConfig({
           include: ["convex/**/*.test.ts"],
           environment: "edge-runtime",
           server: { deps: { inline: ["convex-test"] } },
+          // Password hashing (scrypt) takes over 5 s, the default, on a loaded machine.
+          testTimeout: 20_000,
         },
       },
     ],
