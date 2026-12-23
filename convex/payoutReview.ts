@@ -79,7 +79,9 @@ async function toItem(ctx: QueryCtx, payout: Doc<"payouts">): Promise<PayoutRevi
       method: to.method,
       phone: maskPhone(to.phone),
       recipient: to.name,
-      changed: to.phone !== payout.phone || to.method !== payout.method,
+      // Once paid, there is no next send to announce.
+      changed:
+        payout.status !== "completed" && (to.phone !== payout.phone || to.method !== payout.method),
       version: to.version,
     },
     ...(await subjectOf(ctx, payout)),

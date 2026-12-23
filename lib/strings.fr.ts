@@ -906,6 +906,8 @@ export const fr = {
       `versement ${payoutId} payé, mais un autre envoi n'est pas terminé (référence NabooPay ${orderId ?? "inconnue"}) et pourrait payer une deuxième fois, contactez NabooPay`,
     payoutBalanceLowDetail: (balance: string, count: number) =>
       `solde insuffisant (${balance}) pour ${count} versement(s) en attente`,
+    payoutBalanceUnreadableDetail:
+      "le solde du compte NabooPay est illisible depuis plus de 10 minutes, aucun versement ne part. Contactez l'équipe technique",
     payoutBalanceDriftDetail: (balance: string) => `solde (${balance}) inférieur aux fonds dus`,
     refundNoPhoneDetail: (net: string) =>
       `remboursement de ${net} impossible (cause supprimée)\u00a0: le donateur n'a pas de numéro`,

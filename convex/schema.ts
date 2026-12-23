@@ -270,7 +270,10 @@ export default defineSchema({
     notBefore: v.optional(v.number()),
     /** The moderators were told that NabooPay's review is taking too long. */
     reviewAlertAt: v.optional(v.number()),
-    /** Last report of a possible second payment: keeps the payout on /versements once completed. */
+    /**
+     * Last report of a possible second payment: keeps the payout on /versements once completed. Cleared
+     * when every other attempt is proven unpaid.
+     */
     duplicateAt: v.optional(v.number()),
     /** Settled, but other attempts are still checked until `followUntil`: one could pay too. */
     following: v.optional(v.literal(true)),

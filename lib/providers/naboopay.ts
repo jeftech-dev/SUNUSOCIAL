@@ -32,8 +32,8 @@ export interface NaboopayOptions {
   /** `NABOOPAY_CHECKOUT_KEY`, scope `checkout` (DT-4). */
   checkoutKey?: string;
   /**
-   * `NABOOPAY_PAYOUT_KEY`, scope `payout` (DT-4). The worker also reads the `main` balance with it,
-   * so this key must additionally carry account-read scope.
+   * `NABOOPAY_PAYOUT_KEY`, scopes `payout` and `read` (DT-4): the worker also reads the `main` balance
+   * with it, which `payout` alone does not allow. Without it, nothing is ever sent.
    */
   payoutKey?: string;
   /** `NABOOPAY_WEBHOOK_SECRET`, from the webhook's page in the NabooPay dashboard. */
