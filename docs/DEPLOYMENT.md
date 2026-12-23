@@ -22,12 +22,15 @@ Both sites talk to the same Convex deployment. Moderation is separated by host n
 **The word "prod" is a trap.** In the team's current Convex project, the CLI calls the **test** deployment (`fortunate-barracuda-127`) "prod". It is not SUNUSOCIAL's production, but it holds live NabooPay keys. `peaceful-guineapig-563` is a developer's personal deployment. The real production is a **new** deployment, in a new project under the client's Convex team.
 
 - Name the deployment in full: `--deployment <name>`, not `--prod`, for `convex env`, `run`, `data`, `logs` and `export`.
-- `npx convex deploy` has no such option. It goes to the default production deployment of the project in `CONVEX_DEPLOYMENT`, or to the one `CONVEX_DEPLOY_KEY` belongs to. Run it with `--dry-run` first, and stop if the URL it prints is not the one you expect.
-- Without an option, the other commands act on the deployment selected in the folder (`CONVEX_DEPLOYMENT` in `.env.local`): your personal dev one by default, but **production after the `select` command of section 4.3**. This is one more reason to always name it.
+- `npx convex deploy` has no such option. With `CONVEX_DEPLOY_KEY` set, it goes to the deployment that the key belongs to, **without asking for confirmation**. Without a key, it goes to the default production deployment of the project in `CONVEX_DEPLOYMENT`, which in a developer's folder is the **test** one. For production, always use a key, as described in section 4.4, and start with `--dry-run`.
+- Without an option, the other commands act on the deployment in `CONVEX_DEPLOYMENT` (`.env.local`), normally your personal dev one. In a fresh clone there is none, and they stop. **A deploy key left in the shell or in `.env.local` wins over that: every unnamed command, `npx convex dev` included, would then act on production.** Never write the key in a file, and unset it as soon as the deploy is done.
+- `npx convex deployment select` refuses production deployments. Do not look for a way around it: name the deployment instead.
 - `npx vercel` acts on the project linked in `.vercel/`. Read `projectName` in `.vercel/project.json` first.
 - `npx convex env list --names-only` lists the variables without their values. Never paste values into a chat, a ticket or a commit.
 
-**Shell.** Type the commands of this document in Git Bash (Windows) or a macOS or Linux terminal. Windows PowerShell 5.1 removes the inner quotes of JSON arguments such as `'{"name": "…"}'`, and the command fails. If you must use it, write each inner quote as `\"`: `npx convex run f:g '{\"name\": \"…\"}'`.
+**Folder.** Run the commands from a checkout of the repository where `npm ci` has been run, so that they use the Convex CLI version of the project.
+
+**Shell.** In Git Bash, if a command that should ask a question seems to hang, it is reading its input as text: see 4.3 step 3. Type the commands of this document in Git Bash (Windows) or a macOS or Linux terminal. Windows PowerShell 5.1 removes the inner quotes of JSON arguments such as `'{"name": "…"}'`, and the command fails. If you must use it, write each inner quote as `\"`: `npx convex run f:g '{\"name\": \"…\"}'`.
 
 ## 3. Accounts to have first
 
@@ -96,26 +99,54 @@ There is no automatic alert when the bundle runs low. Look at the balance in the
 
 ### 4.3 Set the Convex variables
 
-1. Log in with an account of the client's team: `npx convex login`. If this computer is logged in to another account, run `npx convex logout` first.
-2. Attach the clean checkout to the new project. A fresh clone is attached to nothing, and this decides where `npx convex deploy` will go:
+Use your normal login here, not a deploy key: `echo ${CONVEX_DEPLOY_KEY:+set}` must print nothing. The clone does not need to be attached to a project, because every command names the deployment.
 
-   ```bash
-   npx convex deployment select <team-slug>:<project-slug>:prod
-   ```
-
-   It must announce `<PROD>`. It writes `.env.local`, which git ignores. ⚠ Unverified on a new project.
-3. `npx convex env list --names-only --deployment <PROD>` must print an empty list. If it does not, you are on another deployment: stop.
-4. Set `APP_ENV` to `production` first (see the warning in section 6), then every other required variable of section 5 that is marked "Convex", except `SITE_URL` and the sign-in keys (step 6). `npx convex env set NAME --deployment <PROD>` asks for the value, which keeps secrets out of the shell history.
-5. `OTP_HASH_SECRET`: generate it with `openssl rand -hex 32`. Never copy it, or the sign-in keys, from another deployment.
-6. Sign-in keys: `npx @convex-dev/auth --deployment-name <PROD> --web-server-url https://sunusocial.sn`. It sets `JWT_PRIVATE_KEY`, `JWKS` and `SITE_URL`. It may also offer to edit files: refuse, and check that `git status` is still clean. ⚠ Unverified on a new deployment.
-7. List the names again and compare them with section 5. Check two values: `npx convex env get APP_ENV --deployment <PROD>` prints `production`, and `SITE_URL` is `https://sunusocial.sn`, without a trailing slash.
+1. Log in with an account of the client's team that has access to its production: `npx convex login`. If this computer is logged in to another account, run `npx convex logout` first.
+2. `npx convex env list --names-only --deployment <PROD>` must say "No environment variables set". If it lists any, you are on another deployment: stop.
+3. Set `APP_ENV` to `production` first (see the warning in section 6), then every other required variable of section 5 that is marked "Convex", except `SITE_URL` and the sign-in keys (step 5). `npx convex env set NAME --deployment <PROD>` asks for the value, which keeps secrets out of the shell history. If Git Bash shows no question, paste the value, press Enter, then Ctrl+D.
+4. `OTP_HASH_SECRET`: generate it with `openssl rand -hex 32`. Never copy it, or the sign-in keys, from another deployment.
+5. Sign-in keys: `npx @convex-dev/auth --deployment-name <PROD> --web-server-url https://sunusocial.sn` (this tool only knows `--deployment-name`). It sets `SITE_URL`, `JWT_PRIVATE_KEY` and `JWKS`. It may then show code for files that already exist and ask "Ready to continue?": there is nothing to add. Check that `git status` is still clean. ⚠ Unverified on a new deployment.
+6. List the names again and compare them with section 5. Check two values: `npx convex env get APP_ENV --deployment <PROD>` prints `production`, and `SITE_URL` is `https://sunusocial.sn`, without a trailing slash.
 
 ### 4.4 Deploy Convex
 
-1. `npx convex deploy --dry-run`: the address it prints must be the one of `<PROD>`.
-2. `npx convex deploy`.
-3. `npx convex data --deployment <PROD>` lists the tables, and `npx convex logs --deployment <PROD> --history 50` shows the scheduled jobs without errors.
-4. The webhook refuses an unsigned call: `curl -i -X POST https://<PROD>…convex.site/payments/naboopay/webhook -d '{}'` answers `401`.
+`npx convex deploy` reaches production with a **production deploy key**, set only in the shell that deploys. ⚠ Unverified: read in the source of the Convex CLI 1.52.0, not run yet on a new project.
+
+1. In the Convex dashboard, open the production deployment, then its settings, and generate a production deploy key. Name it after the release. The key is a secret that gives control of production: keep it in the password manager, never in `.env.local`, a commit or a chat.
+2. Put it in the shell without showing it or leaving it in the history. Type the first line alone, paste the key when it waits, and press Enter.
+
+   Git Bash, macOS or Linux:
+
+   ```bash
+   read -rs CONVEX_DEPLOY_KEY
+   export CONVEX_DEPLOY_KEY
+   echo "${CONVEX_DEPLOY_KEY%%|*}"      # must print prod:<PROD>, and nothing secret
+   ```
+
+   Windows PowerShell:
+
+   ```powershell
+   $secret = Read-Host "Deploy key" -AsSecureString
+   $env:CONVEX_DEPLOY_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
+   $env:CONVEX_DEPLOY_KEY.Split("|")[0]      # must print prod:<PROD>, and nothing secret
+   ```
+
+3. Try it without changing anything: `npx convex deploy --dry-run`. Under "Deploying code to deployment:", it must show `Production`, the client's team and project, and the address of `<PROD>`. It then says "Would have deployed Convex functions to" that address. If anything differs, go to step 5 and stop.
+4. `npx convex deploy`. It shows the same target and starts at once: it never asks you to confirm the target. It only stops to ask about slow or destructive index and schema changes; if it does, answer no and ask the technical team.
+5. Remove the key from the shell, even if the deploy failed, then close the window:
+
+   ```bash
+   unset CONVEX_DEPLOY_KEY
+   ```
+
+   ```powershell
+   Remove-Item Env:CONVEX_DEPLOY_KEY; Remove-Variable secret
+   ```
+
+6. Back to the normal login: `npx convex data --deployment <PROD>` lists the tables. `npx convex logs --deployment <PROD> --history 50` shows the scheduled jobs without errors. It keeps following the logs until Ctrl+C.
+7. The webhook refuses an unsigned call: `curl -i -X POST https://<PROD>…convex.site/payments/naboopay/webhook -d '{}'` answers `401`.
+
+Delete the key in the dashboard when the release is finished, and create a new one for the next release.
 
 Never run `seed:run` there. It is refused when `APP_ENV=production`.
 
@@ -134,6 +165,8 @@ Create two projects from the repository, with the same framework preset (Next.js
 - With a `moderation.` domain, the host name alone is enough. `MODERATION_ONLY=1` also covers the project's own `*.vercel.app` address, which would otherwise serve the main site.
 - Vercel shows the DNS records to add for each domain (Settings → Domains). Copy them exactly.
 - **The GitHub integration has only built previews so far.** Do not assume that a merge updates production: deploy from the clean checkout, once per project.
+
+Log in first with `npx vercel login`, with an account of the client's team. If `link` offers to pull environment variables, answer no: the build uses the ones of the project.
 
 ```bash
 npx vercel link            # choose the main project, then check projectName in .vercel/project.json
@@ -219,7 +252,8 @@ Read from the code on 2026-12-23. "Convex" is set with `npx convex env set`, "Ve
 
 | Variable | Use |
 |---|---|
-| `CONVEX_DEPLOYMENT`, `CONVEX_DEPLOY_KEY` | Read by the Convex CLI on your machine, to choose the target |
+| `CONVEX_DEPLOYMENT` | Read by the Convex CLI on a developer's machine, to choose the target. The app does not read it |
+| `CONVEX_DEPLOY_KEY` | Secret of the person who deploys, read by the Convex CLI only. Set in the shell for the time of a deploy (4.4), never in a file, in Convex or in Vercel |
 | `MOCK_PAYOUT_MODE`, `_BALANCE`, `_ORDERS`, `_GET_STATUS`, `_LIST_MODE`, `_RECONCILE_AMOUNT`, `_RECONCILE_STATUS`, `_RECONCILE_DECOY_AMOUNT` | Simulated payouts, read by the mock provider only |
 | `E2E_DONOR_PHONE`, `E2E_DONOR_PASSWORD`, `E2E_CAUSE_ID`, `E2E_BROWSER_CHANNEL`, `CI` | Playwright tests |
 | `CONVEX_SITE_URL`, `NODE_ENV` | Set by Convex and Next.js. Do not set them |
@@ -236,15 +270,15 @@ Read from the code on 2026-12-23. "Convex" is set with `npx convex env set`, "Ve
 ## 7. Releasing a new version
 
 1. The change is merged and CI is green. Production is released from `main`, which only the repository owner merges into.
-2. Take a backup: `npx convex export --deployment <PROD> --include-file-storage --path <folder outside the repository>`. It holds personal and health data: store it encrypted and delete it when it is no longer needed.
-3. Clean checkout, attached to the production project (4.3, steps 1 and 2: a fresh clone is attached to nothing). Then `npx convex deploy --dry-run`, check the target, look at the payouts (section 6).
-4. Deploy Convex, then the main site, then the moderation site.
+2. Take a backup: `npx convex export --deployment <PROD> --include-file-storage --path <existing folder outside the repository>`. It holds personal and health data: store it encrypted and delete it when it is no longer needed.
+3. Clean checkout (section 4), then look at the payouts (section 6).
+4. Deploy Convex with a deploy key (all of 4.4, dry run and removal of the key included), then the main site, then the moderation site (4.5).
 5. Check the public pages, one login on each site, `/versements`, and the logs for ten minutes.
 
 ## 8. Rolling back
 
-- **A site only:** `npx vercel rollback <previous deployment URL>` in the right project. It is immediate, but it does not restore variables, and later deployments may no longer take the domain automatically until you promote one.
-- **The functions:** check out the previous release in a clean folder and deploy it. ⚠ Unverified. Convex refuses a schema that no longer fits the stored data, so a release that added required fields cannot simply be undone: fix forward instead.
+- **A site only:** `npx vercel link` to choose the project, then `npx vercel rollback <previous deployment URL>`. It is immediate, but it does not restore variables, and later deployments may no longer take the domain automatically until you promote one.
+- **The functions:** check out the previous release in a clean folder, run `npm ci`, and deploy it as in 4.4, with a deploy key. ⚠ Unverified. Convex refuses a schema that no longer fits the stored data, so a release that added required fields cannot simply be undone: fix forward instead.
 - **Never go back before commit `6b969c9`.** Older versions could send a payout twice after a timeout.
 - **Money problem:** to stop payouts at once, remove `NABOOPAY_PAYOUT_KEY` in Convex. The worker can then no longer read the balance, so it sends nothing and queued payouts wait; moderators get the "solde illisible" message. A payout already being sent is not stopped, and payouts cannot be checked with NabooPay until the key is back. ⚠ Unverified as a procedure.
 - **Data:** a restore replaces recent donations with older ones, while the money has really moved. Do not restore without comparing with NabooPay first.
@@ -292,8 +326,8 @@ If NabooPay's API cannot show the order, the command refuses. Add `"unreadableOr
 
 1. **Settle the test deployment first.** It holds real payouts, one of them in review at NabooPay since 19 November. Export it, and close every open payout and held donation before deleting anything.
 2. Delete the test Convex deployment and the test Vercel projects. Deletion is permanent.
-3. Revoke the test NabooPay keys and its webhook, and every credential the team has seen: NabooPay, Orange and Resend keys, Convex deploy keys, Vercel tokens.
-4. To rotate a production secret, create the new one, set it in Convex, test, then revoke the old one. A new `NABOOPAY_WEBHOOK_SECRET` refuses payment confirmations until both sides match. A new `JWT_PRIVATE_KEY` and `JWKS` signs everyone out, and a new `OTP_HASH_SECRET` voids the codes already sent.
+3. Revoke the test NabooPay keys and its webhook, and every credential the team has seen: NabooPay, Orange and Resend keys, Convex deploy keys (production ones included), Vercel tokens.
+4. To rotate a production secret, create the new one, set it in Convex, test, then revoke the old one. A production deploy key is set nowhere: delete it in the dashboard after each release, and at once if it may have been seen. A new `NABOOPAY_WEBHOOK_SECRET` refuses payment confirmations until both sides match. A new `JWT_PRIVATE_KEY` and `JWKS` signs everyone out, and a new `OTP_HASH_SECRET` voids the codes already sent.
 5. Give the client the list of accounts, their owners and the recovery contacts.
 
 ## Sources

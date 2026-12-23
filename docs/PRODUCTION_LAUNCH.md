@@ -98,7 +98,7 @@ Items 1 to 6 and 8 are written; what each still needs outside the code is in sec
 Summary; every step is detailed in `DEPLOYMENT.md`.
 
 1. Create the Convex production project, then collect the NabooPay, Orange and Resend settings. The NabooPay payout key needs the `payout` **and** `read` scopes, or no payout ever leaves. Register the webhook on `https://<new deployment>.convex.site/payments/naboopay/webhook`.
-2. Set every variable, with fresh `JWT_PRIVATE_KEY`, `JWKS` and `OTP_HASH_SECRET`, then deploy Convex.
+2. Set every variable, with fresh `JWT_PRIVATE_KEY`, `JWKS` and `OTP_HASH_SECRET`, then deploy Convex with a production deploy key, set only in the shell that deploys (`DEPLOYMENT.md` 4.4).
 3. Create the Vercel projects (main site and moderation host), attach `sunusocial.sn` and `moderation.sunusocial.sn`, deploy from the merged commit (not from a working copy).
 4. Check that the app can read the NabooPay balance (`DEPLOYMENT.md` 4.6).
 5. Create the real moderator with `admin:createModerator`; check the invitation email arrives.
