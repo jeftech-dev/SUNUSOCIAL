@@ -150,13 +150,14 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 | `400`, `401`, `403` or `429` | Nothing was created: mark it `failed` and alert the moderators |
 | `payout_status: pending` (amounts > 2,000,000 XOF go to NabooPay manual review) | Mark it `pending_review` and poll until it completes |
 | Insufficient balance | The worker checks `GET /accounts` (the `main` account) before sending (after verifying a retry, so that a payout found paid is settled whatever the balance). If the balance is short, it stops and alerts the moderators instead of failing halfway |
+| Balance unreadable (NabooPay down, key without the `read` scope) | Nothing is sent, the payouts stay `queued`. After 10 minutes the moderators are alerted, once per outage. The daily ledger check follows the same rule |
 
 - Every outcome is written to the audit log.
 - Each request sent to NabooPay has its own `payoutAttempts` row (number, wallet, time, outcome, order id), never deleted.
 - A release is sent to the structure's **currently approved** account, read when the money leaves, and waits in the queue while an account change is pending (DT-5). A refund keeps the number the donor proved.
-- A row left `sending` for 15 minutes (dead worker) becomes `unknown` if a request had started, and goes back to the queue otherwise. Each such row is released in its own transaction. If its ledger cannot be settled, the row is parked as `unknown` with one alert, is never sent, and is settled by a later check once the data is repaired; the other payouts go on.
+- A row left `sending` for 15 minutes (dead worker) becomes `unknown` if a request had started, and goes back to the queue otherwise. Each such row is released in its own transaction. If that fails, the other payouts go on: a row that sent nothing in this claim and was never paid returns to the queue, and any other (an attempt paid but the ledger cannot be settled, or a request may have gone out) is parked as `unknown` with one alert. A parked row is never sent, and is settled by a later check once the data is repaired.
 - A payout still in NabooPay's review after `PAYOUT_REVIEW_ALERT_DAYS` alerts the moderators **once**, so that they contact NabooPay. The delay is interim: NabooPay does not document how long a review takes.
-- A completed payout reported as a possible double payment stays listed on `/versements`, in its own section without actions, with every order reference.
+- A completed payout reported as a possible double payment is listed on `/versements`, in its own section without actions, with every order reference, as long as another send may have paid. It leaves the section once every other attempt is proven unpaid (`payout.duplicate_cleared`), is still followed, and returns if one of them comes back to life. An order that no attempt explains keeps it listed.
 - The order id NabooPay gives is always kept, even when storing its answer fails.
 
 *Re-check and retry by a moderator (rev. 8, `/versements` on the moderation host, PARCOURS G10):*
@@ -198,7 +199,7 @@ Once SUNUSOCIAL has set up the account (`BOARD_QUESTIONS.md` part E1), everythin
 
 *Two API keys, least privilege:*
 - `NABOOPAY_CHECKOUT_KEY` (scope `checkout`) for transactions.
-- `NABOOPAY_PAYOUT_KEY` (scope `payout`) for payouts.
+- `NABOOPAY_PAYOUT_KEY` (scopes `payout` and `read`) for payouts. `read` is needed because the worker reads `GET /accounts` before every send, which `payout` alone does not allow; it moves no money.
 
 *Adapter:* `PaymentProvider` (`createCheckout`, `verifyWebhook`, `getTransaction`, `cancelTransaction`, `payout`, `getPayout`, `listPayouts`, `getBalance`) with `naboopay` and `mock` implementations. Production refuses `mock`.
 

@@ -45,7 +45,7 @@ Everything running today uses the **team's own accounts and credentials**: the p
 
 | Service | Today (test) | Needed for production, from the client |
 |---|---|---|
-| NabooPay | team's account and keys | the client's live account: checkout key, payout key, webhook secret; the webhook registered on the production URL; payout balance funded; payout recipients are the structures' real numbers |
+| NabooPay | team's account and keys | the client's live account: checkout key (scope `checkout`), payout key (scopes `payout` and `read`), webhook secret; the webhook registered on the production URL; payout balance funded; payout recipients are the structures' real numbers |
 | Orange SMS API | not used yet (console provider) | the client's Orange developer account (or a company account), subscription, bundle, sender name `SUNUSOCIAL`; Client ID and secret |
 | Resend (email) | not used yet (console provider) | the client's Resend account, API key, and the verified sender domain |
 | Domain `sunusocial.sn` | not registered | registered in the client's name (registrant contact and billing); DNS access for Vercel and Resend records |
@@ -97,12 +97,13 @@ Items 1 to 6 and 8 are written; what each still needs outside the code is in sec
 
 Summary; every step is detailed in `DEPLOYMENT.md`.
 
-1. Create a new Convex production deployment. Generate fresh `JWT_PRIVATE_KEY`, `JWKS`, `OTP_HASH_SECRET`; set the variables in the table below.
-2. Create the Vercel projects (main site and moderation host), attach `sunusocial.sn` and `moderation.sunusocial.sn`, deploy from the merged commit (not from a working copy).
-3. Register the NabooPay webhook on `https://<new deployment>.convex.site/payments/naboopay/webhook` and set `NABOOPAY_WEBHOOK_SECRET`.
-4. Create the real moderator with `admin:createModerator`; check the invitation email arrives.
-5. Smoke test with real money: signup with a real SMS code, one donation, the webhook, a payout (Wave and Orange Money), the moderator email.
-6. Keep the old test deployment untouched until the smoke test passes, then delete it.
+1. Create the Convex production project, then collect the NabooPay, Orange and Resend settings. The NabooPay payout key needs the `payout` **and** `read` scopes, or no payout ever leaves. Register the webhook on `https://<new deployment>.convex.site/payments/naboopay/webhook`.
+2. Set every variable, with fresh `JWT_PRIVATE_KEY`, `JWKS` and `OTP_HASH_SECRET`, then deploy Convex.
+3. Create the Vercel projects (main site and moderation host), attach `sunusocial.sn` and `moderation.sunusocial.sn`, deploy from the merged commit (not from a working copy).
+4. Check that the app can read the NabooPay balance (`DEPLOYMENT.md` 4.6).
+5. Create the real moderator with `admin:createModerator`; check the invitation email arrives.
+6. Smoke test with real money: signup with a real SMS code, one donation, the webhook, a payout (Wave and Orange Money), the moderator email.
+7. Keep the old test deployment untouched until the smoke test passes, then delete it.
 
 ## 6. Production environment (names only, never commit values)
 

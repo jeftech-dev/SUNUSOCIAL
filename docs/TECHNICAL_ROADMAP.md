@@ -193,7 +193,7 @@ export const retry: Action<{ payoutId: Id<"payouts">; reason: string; target: st
 // convex/payouts.ts — cron-driven single-flight worker (DT-4)
 export const enqueue: InternalMutation<{ kind: "release" | "refund"; targetId: string; amount: number; method: Method; phone: string; name: string }, { payoutId: Id<"payouts"> }>;
 export const reconcile: InternalAction<{ payoutId: Id<"payouts"> }, { status: string }>;     // after timeout/5xx — never resend blindly
-export const dailyLedgerCheck: InternalAction<{}, { drift: number }>;
+export const dailyLedgerCheck: InternalAction<{}, { balance: number | null; drift: number }>;
 ```
 
 ```typescript

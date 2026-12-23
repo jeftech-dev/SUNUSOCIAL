@@ -226,7 +226,7 @@ Every outgoing transfer (structure releases and donor refunds), processed **one 
 | `following` / `followUntil` | true / number | optional | Settled, but its other attempts are still checked (30 days) |
 | `strayOrderId` | string | optional | An unexplained paid order already reported |
 | `reviewAlertAt` | number | optional | The moderators were reminded that the NabooPay review drags on |
-| `duplicateAt` | number | optional | Last reported as a possible double payment |
+| `duplicateAt` | number | optional | Last reported as a possible double payment. Cleared when every other attempt is proven unpaid |
 
 ### payoutAttempts
 One row per request sent to NabooPay, never deleted (DT-4). Payouts older than this table get a `legacy` row the first time they are checked or retried.

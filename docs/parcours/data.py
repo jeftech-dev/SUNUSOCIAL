@@ -318,6 +318,7 @@ SCENARIOS = [
     ]),
     SC("S22", "Fin de cause et versements", "Versement à la structure", [
         M("Y", "Y", "Ajoute un versement unique du montant net à la file (un seul versement à la fois chez NabooPay), après avoir vérifié le solde du compte NabooPay"),
+        M("Y", "M", "Alerte, une seule fois, si ce solde reste illisible plus de 10 minutes : aucun versement ne part"),
         ALT("Y", [
             ("Versement réussi", [
                 M("Y", "S", "« Fonds versés : X FCFA sur votre compte Orange Money ou Wave » (SMS) + preuve due sous 7 jours"),

@@ -77,7 +77,7 @@ graph TD
 
 ### 3.4 Payment provider adapter
 - **Purpose:** isolate NabooPay API v2 behind one interface (`createCheckout`, `verifyWebhook`, `getTransaction`, `cancelTransaction`, `payout`, `getPayout`, `listPayouts`, `getBalance`).
-- **Framework:** Convex actions + a provider module selected by `PAYMENT_PROVIDER` (`naboopay` | `mock`; `mock` refused in production). Separate API keys: `checkout` scope for transactions, `payout` scope for payouts. The webhook is a Convex `httpAction` at `POST /payments/naboopay/webhook` (DT-3).
+- **Framework:** Convex actions + a provider module selected by `PAYMENT_PROVIDER` (`naboopay` | `mock`; `mock` refused in production). Separate API keys: `checkout` scope for transactions, `payout` and `read` scopes for payouts (`read` for the balance). The webhook is a Convex `httpAction` at `POST /payments/naboopay/webhook` (DT-3).
 - **Key responsibilities:** create checkouts (`fees_customer_side: false`); verify `X-Signature` HMAC on the raw body and record payments idempotently on `order_id`; re-check pending transactions (success page + cron) because webhooks are success-only and can be dropped; hold funds in the app ledger; run **all payouts through one single-flight worker** (NabooPay allows one payout at a time, has no idempotency key, and reviews > 2,000,000 XOF manually); reconcile the ledger with the NabooPay balance daily.
 
 #### Sprint 4 spike: NabooPay API v2 (checked 31/10/2026 against `.claude/skills/naboopay`)

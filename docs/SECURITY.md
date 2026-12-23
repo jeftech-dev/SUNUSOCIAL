@@ -67,7 +67,7 @@
 
 - **`.env` policy:** all secrets (Convex Auth keys, NabooPay API key and webhook secret, Resend and SMS keys) live in environment variables; `.env.local` is git-ignored; `.env.example` holds only placeholder names.
 - **Production secrets:** stored in the Vercel project environment and Convex environment variables — never in the repo, never in client bundles. Only `NEXT_PUBLIC_*` values reach the browser (and those must be non-secret).
-- **Rotation:** rotate the Convex Auth keys, NabooPay keys (separate `checkout` and `payout` scoped keys — least privilege) and webhook secret, and Resend/SMS keys on staff change and at least annually; rotate immediately on suspected exposure. `PAYMENT_PROVIDER=mock` is refused in production.
+- **Rotation:** rotate the Convex Auth keys, NabooPay keys (separate keys, `checkout` and `payout` + `read` scopes — least privilege) and webhook secret, and Resend/SMS keys on staff change and at least annually; rotate immediately on suspected exposure. `PAYMENT_PROVIDER=mock` is refused in production.
 
 ## 5. API Security
 
