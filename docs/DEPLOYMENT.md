@@ -237,7 +237,7 @@ Read from the code on 2026-12-23. "Convex" is set with `npx convex env set`, "Ve
 
 1. The change is merged and CI is green. Production is released from `main`, which only the repository owner merges into.
 2. Take a backup: `npx convex export --deployment <PROD> --include-file-storage --path <folder outside the repository>`. It holds personal and health data: store it encrypted and delete it when it is no longer needed.
-3. Clean checkout, `npx convex deploy --dry-run`, check the target, look at the payouts (section 6).
+3. Clean checkout, attached to the production project (4.3, steps 1 and 2: a fresh clone is attached to nothing). Then `npx convex deploy --dry-run`, check the target, look at the payouts (section 6).
 4. Deploy Convex, then the main site, then the moderation site.
 5. Check the public pages, one login on each site, `/versements`, and the logs for ten minutes.
 
