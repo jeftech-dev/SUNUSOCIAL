@@ -85,6 +85,7 @@ async function toItem(ctx: QueryCtx, payout: Doc<"payouts">): Promise<PayoutRevi
     ...(await subjectOf(ctx, payout)),
     createdAt: payout.createdAt,
     orderId: payout.providerOrderId ?? null,
+    strayOrderId: payout.strayOrderId ?? null,
     lastCheck:
       payout.lastCheckAt && payout.lastCheckVerdict
         ? { at: payout.lastCheckAt, verdict: payout.lastCheckVerdict }
@@ -103,7 +104,7 @@ async function toItem(ctx: QueryCtx, payout: Doc<"payouts">): Promise<PayoutRevi
   };
 }
 
-/** Payouts that need attention, oldest first, and those waiting in the worker's queue. */
+/** Payouts that need attention, oldest first, the worker's queue, and possible double payments. */
 export const list = query({
   args: {},
   handler: async (ctx): Promise<PayoutReviewList> => {
@@ -117,7 +118,15 @@ export const list = query({
     };
     const toReview = await read(["failed", "unknown", "pending_review"]);
     const inQueue = await read(["sending", "queued"]);
+    const reported = await ctx.db
+      .query("payouts")
+      .withIndex("by_duplicate", (q) => q.gt("duplicateAt", 0))
+      .order("desc")
+      .take(MAX_ROWS);
+    // One not completed yet is in the lists above.
+    const duplicates = reported.filter((p) => p.status === "completed");
     return {
+      duplicates: await Promise.all(duplicates.map((p) => toItem(ctx, p))),
       toReview: await Promise.all(toReview.rows.map((p) => toItem(ctx, p))),
       inQueue: await Promise.all(inQueue.rows.map((p) => toItem(ctx, p))),
       truncated: toReview.truncated || inQueue.truncated,

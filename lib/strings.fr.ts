@@ -573,6 +573,10 @@ export const fr = {
       "«\u00a0Vérifier\u00a0» interroge NabooPay sans envoyer d'argent. «\u00a0Relancer\u00a0» n'est possible que si NabooPay confirme que rien n'a été payé.",
     empty: "Aucun versement à vérifier.",
     queueTitle: "En file d'attente",
+    duplicatesTitle: "Signalés comme possibles doubles paiements",
+    duplicatesIntro:
+      "Ces versements sont payés, mais un autre envoi a peut-être payé aussi. Contactez le support NabooPay avec les références de l'historique.",
+    strayReference: (orderId: string) => `Paiement non expliqué chez NabooPay\u00a0: ${orderId}`,
     kinds: {
       release: "Versement à la structure",
       refund: "Remboursement d'un don",
@@ -890,6 +894,10 @@ export const fr = {
       `versement ${payoutId} en attente, NabooPay ne répond pas à son sujet`,
     payoutUnresolvedDetail: (payoutId: string) =>
       `versement ${payoutId} au résultat inconnu, NabooPay ne permet pas de le confirmer`,
+    payoutNotRecordedDetail: (payoutId: string) =>
+      `versement ${payoutId} dont le résultat n'a pas pu être enregistré, contactez l'équipe technique`,
+    payoutReviewLongDetail: (payoutId: string, days: number) =>
+      `versement ${payoutId} en vérification chez NabooPay depuis plus de ${days} jours, contactez leur support`,
     payoutInReviewDetail: (payoutId: string) =>
       `versement ${payoutId} en vérification chez NabooPay`,
     payoutDuplicateDetail: (payoutId: string, orderId: string) =>

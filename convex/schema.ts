@@ -268,6 +268,10 @@ export default defineSchema({
     unreadableSince: v.optional(v.number()),
     /** The worker leaves a `queued` retry alone until then (NabooPay unreadable, balance short). */
     notBefore: v.optional(v.number()),
+    /** The moderators were told that NabooPay's review is taking too long. */
+    reviewAlertAt: v.optional(v.number()),
+    /** Last report of a possible second payment: keeps the payout on /versements once completed. */
+    duplicateAt: v.optional(v.number()),
     /** Settled, but other attempts are still checked until `followUntil`: one could pay too. */
     following: v.optional(v.literal(true)),
     followUntil: v.optional(v.number()),
@@ -278,6 +282,7 @@ export default defineSchema({
     // The cron checks the rows it has not looked at for longest first, so none is starved.
     .index("by_status_checked", ["status", "lastCheckAt"])
     .index("by_following_checked", ["following", "lastCheckAt"])
+    .index("by_duplicate", ["duplicateAt"])
     .index("by_order", ["providerOrderId"]),
 
   /** One row per payout request sent to NabooPay; never deleted (DT-4). */

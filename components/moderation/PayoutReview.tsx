@@ -151,6 +151,18 @@ export function PayoutReview() {
         </div>
       )}
 
+      {payouts && payouts.duplicates.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <h2 className="font-heading text-lg font-bold text-brand-blue">{t.duplicatesTitle}</h2>
+          <p className="text-sm text-muted-foreground">{t.duplicatesIntro}</p>
+          <ul className="flex flex-col gap-3">
+            {payouts.duplicates.map((item) => (
+              <PayoutCard key={item.id} item={item} />
+            ))}
+          </ul>
+        </div>
+      )}
+
       {confirming && (
         <ConfirmDialog
           title={t.confirmTitle}
@@ -190,6 +202,11 @@ function PayoutCard({ item, children }: { item: PayoutReviewItem; children?: Rea
       <p className="text-xs text-muted-foreground">{t.createdAt(formatDateTime(item.createdAt))}</p>
       {item.orderId && (
         <p className="text-xs break-all text-muted-foreground">{t.reference(item.orderId)}</p>
+      )}
+      {item.strayOrderId && (
+        <p className="text-xs break-all text-muted-foreground">
+          {t.strayReference(item.strayOrderId)}
+        </p>
       )}
       {item.lastCheck && (
         <p className="text-xs text-muted-foreground">
